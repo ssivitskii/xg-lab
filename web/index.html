@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F1C21">
+<meta name="description" content="Вероятность гола по ситуации удара: attention-сеть по расстановке всех игроков, розыгрыш реальных матчей и устройство модели.">
+<title>xG Lab — вероятность гола по ситуации удара</title>
+</head>
+<body>
+<header class="top">
+  <a class="mark" href="#/udar" aria-label="xG Lab, на главную"><span class="mark-xg">xG</span> Lab</a>
+  <nav aria-label="Режимы">
+    <a href="#/udar" data-route="udar">Удар</a>
+    <a href="#/match" data-route="match">Матч</a>
+    <a href="#/model" data-route="model">Модель</a>
+  </nav>
+</header>
+<main id="app" tabindex="-1"></main>
+<footer class="foot">
+  <p>Модель обучена на ударах АПЛ, Ла Лиги, Серии А и Лиги 1 сезона 2015/16 и проверена на турнирах сборных 2021–2025.</p>
+  <a class="sb" href="https://github.com/statsbomb/open-data" rel="noopener"><span>Данные</span><img src="statsbomb.png" alt="StatsBomb Open Data" width="112" height="22"></a>
+</footer>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

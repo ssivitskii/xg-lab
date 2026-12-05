@@ -1,0 +1,248 @@
+// Режим «Матч»: реальный матч из тестовых турниров, карта ударов, накопленный xG и розыгрыш 10 000 раз.
+import { loadShots, loadTournaments, minuteLabel, type Match, type Shot, type Tournament } from "../model/data";
+import { Simulation, mulberry32 } from "../model/sim";
+import { $, fmt, h, pct, reducedMotion, s, tooltip } from "../ui/dom";
+
+const RUNS = 10_000;
+const DEFAULT = ["euro2024", "3943043"]; // финал Евро-2024
+const TEAM = ["var(--home)", "var(--away)"];
+
+const dateRu = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+
+export function matchView(root: HTMLElement, args: string[]): () => void {
+  let alive = true;
+  const tip = tooltip();
+  let stopSim = () => {};
+  root.replaceChildren(h("p", { class: "loading", text: "Загружаем матчи…" }));
+  (async () => {
+    const tournaments = await loadTournaments();
+    const t = tournaments.find(x => x.key === args[0]) ?? tournaments.find(x => x.key === DEFAULT[0])!;
+    const match = t.matches.find(m => String(m.id) === args[1]) ?? t.matches.find(m => String(m.id) === DEFAULT[1]) ?? t.matches.at(-1)!;
+    const shots = (await loadShots(t.key))[String(match.id)] ?? [];
+    if (!alive) return;
+    root.replaceChildren();
+    const layout = h("div", { class: "match-layout" });
+    root.append(
+      h("h1", { text: "Кто заслуживал победы?" }),
+      h("p", { class: "lede", text: "Реальные матчи турниров сборных 2021–2025: где били, насколько опасно и чем закончился бы матч, если сыграть его заново 10 000 раз." }),
+      layout,
+    );
+    layout.append(picker(tournaments, t, match), detail(t, match, shots));
+    const list = $(layout, ".mlist"), row = $(list, '.mrow[aria-current="true"]');
+    if (row) list.scrollTop = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2; // без прокрутки окна
+  })().catch(err => {
+    if (alive) root.replaceChildren(h("p", { class: "error", text: `Не удалось загрузить матчи: ${err.message}. Обновите страницу.` }));
+  });
+
+  // ---------- список матчей ----------
+  function picker(tournaments: Tournament[], t: Tournament, current: Match): HTMLElement {
+    const select = h("select", { "aria-label": "Турнир" },
+      ...tournaments.map(x => h("option", { value: x.key, ...(x.key === t.key ? { selected: "" } : {}) }, x.title)));
+    const search = h("input", { type: "search", placeholder: "Команда", "aria-label": "Найти матч по команде" });
+    const list = h("div", { class: "mlist" });
+    const fill = () => {
+      const q = search.value.trim().toLowerCase();
+      list.replaceChildren();
+      let stage = "";
+      for (const m of t.matches) {
+        if (q && !`${m.home} ${m.away}`.toLowerCase().includes(q)) continue;
+        const st = m.stage.split(",")[0];
+        if (st !== stage) { stage = st; list.append(h("h3", { text: st })); }
+        list.append(h("a", { class: "mrow", href: `#/match/${t.key}/${m.id}`, "aria-current": String(m.id === current.id) },
+          h("span", { text: `${m.home} — ${m.away}` }),
+          h("span", { class: "sc", text: `${m.score[0]}:${m.score[1]}${m.pens ? "*" : ""}` }),
+          h("small", { text: `xG ${fmt(m.xg[0], 1)} — ${fmt(m.xg[1], 1)}` })));
+      }
+      if (!list.children.length) list.append(h("p", { class: "muted", text: "Таких матчей в турнире нет." }));
+    };
+    select.addEventListener("change", () => {
+      const next = tournaments.find(x => x.key === select.value)!;
+      location.hash = `#/match/${next.key}/${next.matches.at(-1)!.id}`;
+    });
+    search.addEventListener("input", fill);
+    fill();
+    return h("aside", { class: "picker" }, select, search, list);
+  }
+
+  // ---------- матч ----------
+  function detail(t: Tournament, m: Match, shots: Shot[]): HTMLElement {
+    const box = h("div");
+    const notes: string[] = [];
+    if (m.pens) notes.push(`по пенальти ${m.pens[0]}:${m.pens[1]}`);
+    if (m.own[0] || m.own[1]) notes.push(`автоголы: ${[m.own[0] && `${m.own[0]} в пользу ${m.home}`, m.own[1] && `${m.own[1]} в пользу ${m.away}`].filter(Boolean).join(", ")}`);
+    box.append(h("section", { class: "board scorebar", "aria-label": "Счёт и xG" },
+      h("div", { class: "team h" }, h("span", { class: "swatch", style: `background:${TEAM[0]}` }), m.home),
+      h("div", { class: "digits", text: `${m.score[0]}:${m.score[1]}` }),
+      h("div", { class: "team a" }, m.away, h("span", { class: "swatch", style: `background:${TEAM[1]}` })),
+      h("div", { class: "xgline" }, "xG модели ", h("b", { text: `${fmt(m.xg[0])} — ${fmt(m.xg[1])}` }),
+        h("span", { class: "sbline", text: `xG StatsBomb ${fmt(m.sb[0])} — ${fmt(m.sb[1])}` })),
+      h("div", { class: "meta", text: [t.title, m.stage, dateRu(m.date), ...notes].join(", ") })));
+
+    const panels = h("div", { class: "panels" });
+    panels.append(
+      h("figure", {}, shotMap(t, m, shots), h("figcaption", { text: `Каждый круг — удар, площадь — xG, заливка — гол. ${m.home} атакует вправо, ${m.away} — влево. Нажмите на удар, чтобы открыть его в «Ударе».` })),
+      h("figure", {}, raceChart(m, shots), h("figcaption", { text: "Накопленный xG по ходу матча; точки — голы. Пенальти посчитаны по xG StatsBomb." })),
+    );
+    box.append(panels, simulation(m, shots), shotTable(t, m, shots));
+    return box;
+  }
+
+  function shotMap(t: Tournament, m: Match, shots: Shot[]): SVGSVGElement {
+    const svg = s("svg", { class: "chart", viewBox: "-2 -2 124 84", role: "img", "aria-label": `Карта ударов: ${shots.length}` });
+    for (let i = 0; i < 12; i++) s("rect", { x: i * 10, y: 0, width: 10, height: 80, fill: i % 2 ? "var(--grass)" : "var(--grass-2)" }, svg);
+    const L = { fill: "none", stroke: "var(--chalk)", "stroke-width": 0.35, opacity: 0.7 };
+    s("rect", { x: 0, y: 0, width: 120, height: 80, ...L }, svg);
+    s("path", { d: "M 60 0 V 80", ...L }, svg);
+    s("circle", { cx: 60, cy: 40, r: 10, ...L }, svg);
+    for (const [x, w] of [[0, 18], [102, 18], [0, 6], [114, 6]]) s("rect", { x, y: w === 18 ? 18 : 30, width: w, height: w === 18 ? 44 : 20, ...L }, svg);
+    s("rect", { x: -1.6, y: 36, width: 1.6, height: 8, ...L }, svg);
+    s("rect", { x: 120, y: 36, width: 1.6, height: 8, ...L }, svg);
+    const order = shots.map((sh, i) => ({ sh, i })).sort((a, b) => b.sh.xg - a.sh.xg); // крупные снизу
+    for (const { sh, i } of order) {
+      const [x, y] = sh.t ? [120 - sh.x, 80 - sh.y] : [sh.x, sh.y];
+      const r = 0.9 + 3.4 * Math.sqrt(sh.xg), team = sh.t ? m.away : m.home;
+      const label = `${minuteLabel(sh.m, sh.p)}′, ${sh.pl} (${team}): xG ${fmt(sh.xg)}${sh.pen ? ", пенальти" : ""} — ${sh.g ? "гол" : "не гол"}`;
+      const g = s("g", { tabindex: sh.pen ? -1 : 0, role: sh.pen ? "img" : "link", "aria-label": label, style: sh.pen ? "" : "cursor:pointer" }, svg);
+      s("circle", { cx: x, cy: y, r: Math.max(r, 2.4), fill: "transparent" }, g);
+      s("circle", {
+        cx: x, cy: y, r, fill: TEAM[sh.t], "fill-opacity": sh.g ? 1 : 0.28, stroke: sh.g ? "#fff" : TEAM[sh.t],
+        "stroke-width": sh.g ? 0.5 : 0.35,
+      }, g);
+      const open = () => { if (!sh.pen) location.hash = `#/udar/${t.key}/${m.id}/${i}`; };
+      g.addEventListener("click", open);
+      g.addEventListener("keydown", e => { if (e.key === "Enter") open(); });
+      g.addEventListener("pointerenter", e => tip.show([
+        h("b", { text: `${sh.pl}` }), h("br"), `${team}, ${minuteLabel(sh.m, sh.p)}′${sh.pen ? ", пенальти" : ""}`, h("br"),
+        `xG модели ${fmt(sh.xg)}, StatsBomb ${fmt(sh.sb)}`, h("br"), sh.g ? "Гол" : "Не гол",
+      ], e.clientX, e.clientY));
+      g.addEventListener("pointerleave", () => tip.hide());
+    }
+    return svg;
+  }
+
+  function raceChart(m: Match, shots: Shot[]): HTMLElement {
+    const W = 560, H = 300, pad = { l: 34, r: 120, t: 12, b: 28 };
+    const end = shots.some(sh => sh.p >= 3) ? 120 : 90;
+    // компенсированное время прижимаем к концу тайма, чтобы ось шла по порядку ударов
+    const at_ = (sh: Shot) => Math.min(sh.m + 0.5, [0, 45, 90, 105, 120][sh.p] ?? 120);
+    const series = [0, 1].map(side => {
+      let acc = 0;
+      const pts = [{ m: 0, v: 0, goal: false }];
+      for (const sh of shots.filter(x => x.t === side)) { acc += sh.xg; pts.push({ m: at_(sh), v: acc, goal: !!sh.g }); }
+      return pts;
+    });
+    const top = Math.max(0.5, Math.ceil(Math.max(...series.map(p => p.at(-1)!.v)) * 2) / 2);
+    const X = (mm: number) => pad.l + (mm / end) * (W - pad.l - pad.r), Y = (v: number) => H - pad.b - (v / top) * (H - pad.t - pad.b);
+    const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Накопленный xG: ${m.home} ${fmt(m.xg[0])}, ${m.away} ${fmt(m.xg[1])}` });
+    for (let v = 0; v <= top + 1e-9; v += top > 2 ? 1 : 0.5) {
+      s("line", { x1: pad.l, x2: W - pad.r, y1: Y(v), y2: Y(v), stroke: "var(--line)" }, svg);
+      s("text", { x: pad.l - 8, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = fmt(v, 1);
+    }
+    for (let mm = 0; mm <= end; mm += 15) s("text", { x: X(mm), y: H - 8, "text-anchor": "middle" }, svg).textContent = String(mm);
+    const labels: { y: number; side: number }[] = [];
+    series.forEach((pts, side) => {
+      let d = `M ${X(0)} ${Y(0)}`;
+      for (const p of pts.slice(1)) d += ` H ${X(p.m)} V ${Y(p.v)}`;
+      d += ` H ${X(end)}`;
+      s("path", { d, fill: "none", stroke: TEAM[side], "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+      for (const p of pts.filter(p => p.goal)) s("circle", { cx: X(p.m), cy: Y(p.v), r: 5, fill: TEAM[side], stroke: "var(--night)", "stroke-width": 2 }, svg);
+      labels.push({ y: Y(pts.at(-1)!.v), side });
+    });
+    // подписи у концов линий, разведённые по вертикали
+    labels.sort((a, b) => a.y - b.y);
+    if (labels[1].y - labels[0].y < 18) { const mid = (labels[0].y + labels[1].y) / 2; labels[0].y = mid - 9; labels[1].y = mid + 9; }
+    for (const { y, side } of labels) {
+      const t = s("text", { class: "lbl", x: W - pad.r + 10, y: y + 4 }, svg);
+      t.textContent = `${side ? m.away : m.home} ${fmt(m.xg[side])}`;
+    }
+    // подсказка с перекрестием
+    const cross = s("line", { y1: pad.t, y2: H - pad.b, stroke: "var(--mist)", "stroke-dasharray": "3 3", opacity: 0 }, svg);
+    const hit = s("rect", { x: pad.l, y: pad.t, width: W - pad.l - pad.r, height: H - pad.t - pad.b, fill: "transparent" }, svg);
+    const at = (pts: { m: number; v: number }[], mm: number) => pts.filter(p => p.m <= mm).at(-1)!.v;
+    hit.addEventListener("pointermove", e => {
+      const box = svg.getBoundingClientRect(), mm = Math.max(0, Math.min(end, ((e.clientX - box.left) / box.width * W - pad.l) / (W - pad.l - pad.r) * end));
+      cross.setAttribute("x1", String(X(mm))); cross.setAttribute("x2", String(X(mm))); cross.setAttribute("opacity", "1");
+      tip.show([h("b", { text: `${Math.floor(mm)}-я минута` }), h("br"), `${m.home}: xG ${fmt(at(series[0], mm))}`, h("br"), `${m.away}: xG ${fmt(at(series[1], mm))}`], e.clientX, e.clientY);
+    });
+    hit.addEventListener("pointerleave", () => { cross.setAttribute("opacity", "0"); tip.hide(); });
+    const legend = h("div", { class: "chart-legend" },
+      h("span", {}, h("span", { class: "swatch", style: `background:${TEAM[0]};margin-left:0` }), m.home),
+      h("span", {}, h("span", { class: "swatch", style: `background:${TEAM[1]};margin-left:0` }), m.away));
+    return h("div", {}, legend, svg as unknown as Node);
+  }
+
+  function simulation(m: Match, shots: Shot[]): HTMLElement {
+    const home = shots.filter(x => x.t === 0).map(x => x.xg), away = shots.filter(x => x.t === 1).map(x => x.xg);
+    const real = `${m.score[0] - m.own[0]}:${m.score[1] - m.own[1]}`;
+    const button = h("button", { class: "btn primary", text: `Сыграть ${RUNS.toLocaleString("ru-RU")} раз` });
+    const counter = h("span", { class: "muted", "aria-live": "polite" });
+    const bar = h("div", { class: "outcome", role: "img" });
+    const legend = h("div", { class: "outcome-legend" });
+    const scores = h("div", { class: "scores", "aria-hidden": "true" });
+    const verdict = h("p", { class: "note" });
+    const section = h("section", { class: "simulate" },
+      h("div", { class: "sim-head" }, h("h2", { text: `Если сыграть этот матч ${RUNS.toLocaleString("ru-RU")} раз` }), button, counter),
+      h("p", { class: "note", text: "Каждый удар заново забивается с вероятностью своего xG. Так видно, кто создал больше и насколько повезло с реализацией. Автоголы и серия пенальти в розыгрыш не входят." }),
+      bar, legend, scores, verdict);
+
+    const draw = (sim: Simulation) => {
+      const o = sim.outcome();
+      bar.replaceChildren(...([["home", TEAM[0]], ["draw", "var(--draw)"], ["away", TEAM[1]]] as const)
+        .map(([k, c]) => h("div", { style: `flex:0 0 calc(${(o[k] * 100).toFixed(2)}% - 2px);background:${c}` })));
+      bar.setAttribute("aria-label", `Победа ${m.home} ${pct(o.home)}, ничья ${pct(o.draw)}, победа ${m.away} ${pct(o.away)}`);
+      legend.replaceChildren(
+        h("span", {}, h("span", { class: "swatch", style: `background:${TEAM[0]};margin-left:0` }), `Победа: ${m.home} — ${pct(o.home)}`),
+        h("span", {}, h("span", { class: "swatch", style: "background:var(--draw);margin-left:0" }), `Ничья — ${pct(o.draw)}`),
+        h("span", {}, h("span", { class: "swatch", style: `background:${TEAM[1]};margin-left:0` }), `Победа: ${m.away} — ${pct(o.away)}`));
+      const top = sim.topScores(8);
+      if (!top.some(x => x.score === real)) top[top.length - 1] = { score: real, share: (sim.scores.get(real) ?? 0) / Math.max(sim.runs, 1) };
+      const max = Math.max(...top.map(x => x.share), 0.01);
+      scores.replaceChildren(...top.map(x => h("div", { class: x.score === real ? "real" : "" },
+        h("b", { text: pct(x.share) }), h("i", { style: `height:${(x.share / max) * 100}px` }), h("span", { text: x.score }))));
+      counter.textContent = `${sim.runs.toLocaleString("ru-RU")} из ${RUNS.toLocaleString("ru-RU")}`;
+      const share = (sim.scores.get(real) ?? 0) / Math.max(sim.runs, 1);
+      const fav = o.home > o.away ? m.home : m.away, favP = Math.max(o.home, o.away);
+      verdict.textContent = `Счёт без автоголов ${real} выпал в ${pct(share)} розыгрышей. ` +
+        (Math.abs(o.home - o.away) < 0.1 ? "По моментам матч был равным." : `По моментам сильнее была команда ${fav}: она побеждает в ${pct(favP)} розыгрышей.`);
+    };
+
+    const run = () => {
+      stopSim();
+      const sim = new Simulation(home, away);
+      let stopped = false;
+      stopSim = () => { stopped = true; };
+      button.disabled = true;
+      if (reducedMotion()) { sim.run(RUNS); draw(sim); button.disabled = false; return; }
+      const tick = () => {
+        if (stopped) return;
+        sim.run(250); draw(sim);
+        if (sim.runs < RUNS) requestAnimationFrame(tick); else { button.disabled = false; button.textContent = "Сыграть ещё раз"; }
+      };
+      requestAnimationFrame(tick);
+    };
+    button.addEventListener("click", run);
+    // сразу показываем итог, повторный запуск анимирует розыгрыш
+    const first = new Simulation(home, away, mulberry32(m.id)); // одинаковый итог при каждой загрузке
+    first.run(RUNS);
+    draw(first);
+    return section;
+  }
+
+  function shotTable(t: Tournament, m: Match, shots: Shot[]): HTMLElement {
+    const rows = shots.map((sh, i) => h("tr", { class: sh.g ? "goal" : "" },
+      h("td", { class: "n", text: `${minuteLabel(sh.m, sh.p)}′` }),
+      h("td", {}, h("span", { class: "swatch", style: `background:${TEAM[sh.t]};margin-left:0` }), sh.t ? m.away : m.home),
+      h("td", { text: sh.pl + (sh.pen ? " (пенальти)" : "") }),
+      h("td", { class: "n", text: fmt(sh.xg) }),
+      h("td", { class: "n", text: fmt(sh.sb) }),
+      h("td", { text: sh.g ? "гол" : "—" }),
+      h("td", {}, sh.pen ? "" : h("a", { href: `#/udar/${t.key}/${m.id}/${i}`, text: "Открыть" }))));
+    return h("details", { class: "all-shots" },
+      h("summary", { text: `Все удары матча: ${shots.length}` }),
+      h("div", { class: "scroll-x" }, h("table", { class: "shots-table" },
+        h("thead", {}, h("tr", {}, ...["Минута", "Команда", "Игрок", "xG", "StatsBomb", "Исход", ""].map((c, i) => h("th", { class: i === 0 || i === 3 || i === 4 ? "n" : "", text: c })))),
+        h("tbody", {}, ...rows))));
+  }
+
+  return () => { alive = false; stopSim(); tip.remove(); };
+}

@@ -1,0 +1,396 @@
+// Режим «Удар»: расстановка на половине поля, xG сети, розыгрыш удара.
+import { loadModel, loadShots, loadTournaments, minuteLabel, shotScene } from "../model/data";
+import { angle, attentionXg, distance, geoXg, inCone, influence, POST_HIGH, POST_LOW, type Model, type Scene } from "../model/xg";
+import { $, fmt, fmtDelta, h, pct, reducedMotion, s } from "../ui/dom";
+import { CATS, COMPETITIONS, FLAGS } from "../ui/labels";
+
+interface Preset extends Scene {
+  name: string;
+  info?: { player: string; team: string; where: string; minute: string; goal: boolean; sb: number };
+}
+
+const DEFAULT: Preset = {
+  name: "Своя сцена", shooter: [104, 33],
+  players: [
+    { x: 118.6, y: 38.5, mate: false, gk: true }, { x: 109, y: 36, mate: false, gk: false },
+    { x: 106.5, y: 42, mate: false, gk: false }, { x: 112, y: 30, mate: false, gk: false },
+    { x: 100, y: 38, mate: false, gk: false }, { x: 110, y: 45, mate: true, gk: false }, { x: 98, y: 27, mate: true, gk: false },
+  ],
+  cat: { body_part: "Right Foot", technique: "Normal", assist_type: "pass", pass_height: "Ground Pass", shot_type: "Open Play", play_pattern: "Regular Play" },
+  flags: { under_pressure: 0, first_time: 1, one_on_one: 0, open_goal: 0, follows_dribble: 0, aerial_won: 0 },
+};
+const MIN_X = 78; // видно 42 ярда от линии ворот, игроки дальше рисуются у края
+const WAFFLE = 100;
+const toSvg = (x: number, y: number): [number, number] => [y, 120 - x];
+const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o));
+type Sel = number | "s" | -1;
+
+async function presetFromMatch(model: Model, key: string, matchId: string, idx: number): Promise<Preset | null> {
+  const t = (await loadTournaments()).find(t => t.key === key);
+  if (!t) return null; // неизвестный турнир в ссылке — открываем обычную сцену
+  const shot = (await loadShots(key))[matchId]?.[idx];
+  const match = t.matches.find(m => String(m.id) === matchId);
+  if (!shot || !match || shot.pen) return null;
+  return {
+    name: "Удар из матча", ...shotScene(model, shot),
+    info: {
+      player: shot.pl, team: shot.t ? match.away : match.home, where: `${t.title}, ${match.home} — ${match.away}`,
+      minute: minuteLabel(shot.m, shot.p), goal: !!shot.g, sb: shot.sb,
+    },
+  };
+}
+
+export function shotView(root: HTMLElement, args: string[]): () => void {
+  let alive = true;
+  const disposers: (() => void)[] = [];
+  root.replaceChildren(h("p", { class: "loading", text: "Загружаем веса модели…" }));
+  (async () => {
+    const model = await loadModel();
+    const presets: Preset[] = [DEFAULT, ...model.examples.map(e => ({
+      ...e, info: {
+        player: e.player, team: e.team, where: COMPETITIONS[e.competition] ?? e.competition,
+        minute: minuteLabel(e.minute, e.period), goal: !!e.goal, sb: e.statsbomb_xg,
+      },
+    }))];
+    let start = 0;
+    if (args.length === 3) {
+      const p = await presetFromMatch(model, args[0], args[1], Number(args[2]));
+      if (p) { presets.splice(1, 0, p); start = 1; }
+    }
+    if (alive) disposers.push(build(root, model, presets, start));
+  })().catch(err => {
+    if (alive) root.replaceChildren(h("p", { class: "error", text: `Не удалось загрузить модель: ${err.message}. Обновите страницу.` }));
+  });
+  return () => { alive = false; disposers.forEach(f => f()); };
+}
+
+function build(root: HTMLElement, model: Model, presets: Preset[], start: number): () => void {
+  root.replaceChildren();
+  root.insertAdjacentHTML("beforeend", `
+    <h1>Каков шанс забить отсюда?</h1>
+    <p class="lede">Двигайте бьющего, вратаря и защитников. Нейросеть смотрит на координаты всех игроков и сразу пересчитывает вероятность гола — xG.</p>
+    <div class="presets" role="group" aria-label="Сцены"></div>
+    <div class="mini" aria-hidden="true"><span class="digits" data-id="miniXg"></span><span data-id="miniGeo"></span></div>
+    <div class="shot-layout">
+      <div class="field">
+        <svg class="pitch" viewBox="-3 -4.5 86 48" role="application"
+          aria-label="Половина поля, ворота сверху. Перетащите игрока или выберите его клавишей Tab и двигайте стрелками; Delete убирает игрока."></svg>
+        <div class="tools">
+          <button class="btn" data-id="addOpp">Добавить соперника</button>
+          <button class="btn" data-id="addMate">Добавить партнёра</button>
+          <button class="btn" data-id="addGk">Вернуть вратаря</button>
+          <button class="btn" data-id="del" disabled>Убрать выбранного</button>
+          <button class="btn" data-id="undo" disabled>Отменить</button>
+          <button class="btn" data-id="reset">Сбросить сцену</button>
+        </div>
+        <div class="legend">
+          <span><i style="background:var(--lamp)"></i>бьющий</span>
+          <span><i style="background:var(--keeper)"></i>вратарь</span>
+          <span><i style="background:var(--rival)"></i>соперники</span>
+          <span><i style="background:var(--chalk)"></i>партнёры</span>
+          <span>число над игроком — как изменится xG, если его убрать</span>
+        </div>
+      </div>
+      <div class="side">
+        <section class="board" aria-live="polite">
+          <div class="xg-big"><div class="digits" data-id="xg"></div><span>xG<br>вероятность гола</span></div>
+          <div class="compare" data-id="meters"></div>
+          <p class="status" data-id="status"></p>
+        </section>
+        <p class="card" data-id="card" hidden></p>
+        <section class="shoot">
+          <div class="shoot-actions">
+            <button class="btn primary" data-id="shoot">Пробить</button>
+            <button class="btn" data-id="shoot100">Пробить 100 раз</button>
+          </div>
+          <div class="waffle" data-id="waffle" aria-hidden="true"></div>
+          <p class="tally" data-id="tally" aria-live="polite"></p>
+        </section>
+        <div class="facts" data-id="facts"></div>
+        <p class="note" data-id="note"></p>
+        <p class="warn" data-id="warn" hidden>Вратаря нет: таких расстановок в обучении почти не было, оценке доверять нельзя.</p>
+        <section class="controls">
+          <h2>Ситуация</h2>
+          <div class="grid2" data-id="cats"></div>
+          <div class="flags" data-id="flags"></div>
+        </section>
+      </div>
+    </div>`);
+  const q = <T extends Element = HTMLElement>(id: string) => $<T>(root, `[data-id="${id}"]`);
+  const svg = $<SVGSVGElement>(root, ".pitch");
+  const waffle = q("waffle");
+  for (let i = 0; i < WAFFLE; i++) waffle.appendChild(h("i"));
+
+  let preset = start, scene: Preset = clone(presets[start]), selected: Sel = -1, history: Preset[] = [];
+  let edited = false, raf = 0, base = 0;
+  let results: boolean[] = [], tries = 0, goals = 0, busy = false, epoch = 0, disposed = false;
+  const ac = new AbortController(), on = { signal: ac.signal }; // обработчики на общем #app снимаются при уходе
+
+  // ---------- поле ----------
+  const lines = s("g", {}, svg);
+  for (let i = 0; i < 7; i++) s("rect", { x: 0, y: i * 6, width: 80, height: 6, fill: i % 2 ? "var(--grass)" : "var(--grass-2)" }, lines);
+  const L = { fill: "none", stroke: "var(--chalk)", "stroke-width": 0.3, opacity: 0.8 };
+  s("path", { d: "M 0 42 V 0 H 80 V 42", ...L }, lines);
+  s("rect", { x: 18, y: 0, width: 44, height: 18, ...L }, lines);
+  s("rect", { x: 30, y: 0, width: 20, height: 6, ...L }, lines);
+  s("path", { d: "M 32.7 18 A 10 10 0 0 0 47.3 18", ...L }, lines);
+  s("circle", { cx: 40, cy: 12, r: 0.35, fill: "var(--chalk)" }, lines);
+  const net = s("rect", { x: 36, y: -2.4, width: 8, height: 2.4, fill: "rgba(230,236,231,.1)", stroke: "var(--chalk)", "stroke-width": 0.45 }, lines);
+  const cone = s("polygon", { fill: "var(--lamp)", opacity: 0.16 }, svg);
+  const layer = s("g", {}, svg);
+  const ball = s("circle", { r: 0.8, fill: "#fff", opacity: 0 }, svg);
+
+  // ---------- управление ----------
+  q("cats").innerHTML = Object.entries(CATS).map(([f, [label, opts]]) =>
+    `<label class="sel">${label}<select data-cat="${f}">${Object.entries(opts).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>`).join("");
+  q("flags").innerHTML = Object.entries(FLAGS).map(([f, t]) => `<label><input type="checkbox" data-flag="${f}"><span>${t}</span></label>`).join("");
+
+  function syncControls() {
+    root.querySelectorAll<HTMLSelectElement>("[data-cat]").forEach(e => { e.value = scene.cat[e.dataset.cat!]; });
+    root.querySelectorAll<HTMLInputElement>("[data-flag]").forEach(e => { e.checked = !!scene.flags[e.dataset.flag!]; });
+  }
+  function showPresets() {
+    const strip = $(root, ".presets");
+    strip.replaceChildren(...presets.map((p, i) => h("button", { class: "chip", "data-p": i, "aria-pressed": String(i === preset) }, p.name)));
+    const info = presets[preset].info, card = q("card");
+    card.hidden = !info;
+    if (info) {
+      card.replaceChildren(h("b", { text: `${info.player} (${info.team})` }),
+        `, ${info.where}, ${info.minute}′ — ${info.goal ? "гол" : "не гол"}. ` +
+        (edited ? "Сцена изменена, сравнение со StatsBomb скрыто." : `xG StatsBomb ${fmt(info.sb)}.`));
+    }
+  }
+  function resetTally() {
+    epoch++; // результат розыгрыша прежней сцены отбрасывается
+    results = []; tries = 0; goals = 0;
+    waffle.querySelectorAll("i").forEach(i => { i.className = ""; });
+    q("tally").textContent = "Нажмите «Пробить» — исход разыграется с вероятностью xG.";
+  }
+  function changed() {
+    if (!edited) { edited = true; showPresets(); }
+    resetTally();
+  }
+  function push() { history.push(clone(scene)); if (history.length > 100) history.shift(); }
+  function load(i: number) {
+    preset = i; scene = clone(presets[i]); selected = -1; history = []; edited = false;
+    syncControls(); showPresets(); resetTally(); render();
+  }
+
+  // ---------- отрисовка ----------
+  function render() {
+    const [sx, sy] = toSvg(Math.max(scene.shooter[0], MIN_X), scene.shooter[1]);
+    cone.setAttribute("points", `${sx},${sy} ${POST_LOW},0 ${POST_HIGH},0`);
+    layer.replaceChildren();
+    const k = Math.max(1, 7 / (svg.clientWidth / 86 || 7)); // на узком экране фишки и подписи крупнее
+    svg.style.setProperty("--fs", `${2.1 * k}px`);
+    base = attentionXg(model, scene);
+    const infl = influence(model, scene, base);
+    const top = new Set(infl.map((v, i) => [Math.abs(v), i]).filter(([v]) => v >= 0.01)
+      .sort((u, w) => w[0] - u[0]).slice(0, 4).map(([, i]) => i));
+    scene.players.forEach((p, i) => {
+      const [cx, cy] = toSvg(Math.max(p.x, MIN_X), p.y);
+      const g = s("g", {
+        class: `p${i === selected ? " sel" : ""}`, tabindex: 0, "data-i": i, role: "button",
+        "aria-label": `${p.gk ? "вратарь" : p.mate ? "партнёр" : "соперник"}; если убрать, xG ${fmtDelta(infl[i])}`,
+      }, layer);
+      s("circle", { cx, cy, r: 3 * k, fill: "transparent" }, g);
+      s("circle", {
+        class: "disc", cx, cy, r: 1.3 * k, fill: p.gk ? "var(--keeper)" : p.mate ? "var(--chalk)" : "var(--rival)",
+        stroke: "rgba(10,21,24,.8)", "stroke-width": 0.3,
+      }, g);
+      if (top.has(i)) {
+        s("text", { x: cx, y: cy - 2.1 * k, "text-anchor": "middle", fill: infl[i] > 0 ? "#FFB4A8" : "#9CCBF0" }, g).textContent = fmtDelta(infl[i]);
+      }
+    });
+    const g = s("g", { class: `p${selected === "s" ? " sel" : ""}`, tabindex: 0, "data-i": "s", role: "button", "aria-label": "бьющий" }, layer);
+    s("circle", { cx: sx, cy: sy, r: 3.2 * k, fill: "transparent" }, g);
+    s("circle", { class: "disc", cx: sx, cy: sy, r: 1.7 * k, fill: "var(--lamp)", stroke: "rgba(10,21,24,.8)", "stroke-width": 0.35 }, g);
+    readout();
+  }
+
+  function readout() {
+    const geo = geoXg(model, scene), [x, y] = scene.shooter, info = presets[preset].info;
+    q("xg").textContent = fmt(base);
+    q("miniXg").textContent = fmt(base);
+    q("miniGeo").textContent = `только геометрия ${fmt(geo)}`;
+    const rows: [string, number, string][] = [["Нейросеть", base, "var(--lamp)"], ["Только геометрия", geo, "var(--mist)"]];
+    if (info && !edited) rows.push(["xG StatsBomb", info.sb, "var(--away)"]);
+    q("meters").innerHTML = rows.map(([n, v, c]) =>
+      `<div class="meter"><span>${n}</span><div class="track"><i style="width:${(v * 100).toFixed(1)}%;background:${c}"></i></div><b>${fmt(v)}</b></div>`).join("");
+    const opp = scene.players.filter(p => !p.mate), gk = opp.find(p => p.gk);
+    const near = opp.length ? Math.min(...opp.map(p => Math.hypot(p.x - x, p.y - y))) : null;
+    const facts: [string, string][] = [
+      ["до ворот, ярдов", fmt(distance(x, y), 1)], ["угол обзора", `${Math.round(angle(x, y) * 180 / Math.PI)}°`],
+      ["защитников в створе", String(opp.filter(p => !p.gk && inCone([p.x, p.y], scene.shooter)).length)],
+      ["до соперника, ярдов", near == null ? "—" : fmt(near, 1)],
+      ["вратарь до бьющего", gk ? fmt(Math.hypot(gk.x - x, gk.y - y), 1) : "—"],
+      ["игроков в расстановке", String(scene.players.length)],
+    ];
+    q("facts").innerHTML = facts.map(([n, v]) => `<div><b>${v}</b>${n}</div>`).join("");
+    const diff = base - geo;
+    q("note").textContent = Math.abs(diff) < 0.01 ? "Расстановка и ситуация почти не меняют оценку по сравнению с одной геометрией."
+      : `Расстановка и ситуация ${diff > 0 ? "повышают" : "снижают"} оценку на ${fmt(Math.abs(diff))} по сравнению с одной геометрией.`;
+    q("warn").hidden = !!gk;
+    q<HTMLButtonElement>("del").disabled = typeof selected !== "number" || selected < 0;
+    q<HTMLButtonElement>("undo").disabled = !history.length;
+    q<HTMLButtonElement>("addGk").disabled = !!gk;
+  }
+
+  // ---------- розыгрыш удара ----------
+  function record(goal: boolean) {
+    tries++; if (goal) goals++;
+    results.push(goal);
+    if (results.length > WAFFLE) results = [goal];
+    const cells = waffle.querySelectorAll("i");
+    if (results.length === 1) cells.forEach(i => { i.className = ""; });
+    cells[results.length - 1].className = goal ? "goal" : "miss";
+    q("tally").replaceChildren("Пробито ", h("b", { text: String(tries) }), ", забито ", h("b", { text: String(goals) }),
+      ` — ${pct(goals / tries)}. Модель ждёт ${pct(base)}.`);
+  }
+  function flight(goal: boolean): Promise<void> {
+    const [sx, sy] = toSvg(Math.max(scene.shooter[0], MIN_X), scene.shooter[1]);
+    const blockers = scene.players.filter(p => !p.mate && !p.gk && inCone([p.x, p.y], scene.shooter));
+    const gk = scene.players.find(p => p.gk && !p.mate);
+    let tx: number, ty: number;
+    if (goal) { tx = POST_LOW + 0.8 + Math.random() * (POST_HIGH - POST_LOW - 1.6); ty = -1.6; }
+    else if (blockers.length && Math.random() < 0.4) { [tx, ty] = toSvg(Math.max(blockers[0].x, MIN_X), blockers[0].y); }
+    else if (gk && Math.random() < 0.5) { [tx, ty] = toSvg(gk.x, gk.y); }
+    else { tx = Math.random() < 0.5 ? POST_LOW - 1.5 - Math.random() * 3 : POST_HIGH + 1.5 + Math.random() * 3; ty = -2; }
+    if (reducedMotion()) return Promise.resolve();
+    const cx = (sx + tx) / 2, cy = Math.min(sy, ty) - 3; // небольшая дуга
+    return new Promise(resolve => {
+      const t0 = performance.now(), dur = 520;
+      ball.setAttribute("opacity", "1");
+      const step = (now: number) => {
+        const t = Math.min(1, (now - t0) / dur), e = 1 - (1 - t) ** 2;
+        const bx = (1 - e) ** 2 * sx + 2 * (1 - e) * e * cx + e * e * tx, by = (1 - e) ** 2 * sy + 2 * (1 - e) * e * cy + e * e * ty;
+        ball.setAttribute("cx", String(bx)); ball.setAttribute("cy", String(by));
+        if (t < 1) requestAnimationFrame(step);
+        else {
+          if (goal) net.animate([{ fill: "rgba(255,181,71,.55)" }, { fill: "rgba(230,236,231,.1)" }], { duration: 700 });
+          ball.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, delay: 250, fill: "forwards" });
+          setTimeout(() => ball.setAttribute("opacity", "0"), 760);
+          resolve();
+        }
+      };
+      requestAnimationFrame(step);
+    });
+  }
+  async function shootOnce() {
+    if (busy) return;
+    busy = true;
+    const goal = Math.random() < base, status = q("status"), my = epoch;
+    status.textContent = ""; status.className = "status";
+    await flight(goal);
+    if (disposed) return;
+    busy = false;
+    if (my !== epoch) return;
+    status.textContent = goal ? "Гол!" : "Не забил";
+    status.className = `status${goal ? " goal" : ""}`;
+    record(goal);
+  }
+  async function shootMany() {
+    if (busy) return;
+    busy = true;
+    if (results.length) { results = []; waffle.querySelectorAll("i").forEach(i => { i.className = ""; }); }
+    const fast = reducedMotion(), my = epoch;
+    for (let i = 0; i < WAFFLE && !disposed && my === epoch; i++) {
+      record(Math.random() < base);
+      if (!fast && i % 4 === 3) await new Promise(r => setTimeout(r, 16));
+    }
+    if (disposed) return;
+    q("status").textContent = "";
+    busy = false;
+  }
+
+  // ---------- перетаскивание и клавиатура ----------
+  const point = (e: PointerEvent): [number, number] => {
+    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const p = pt.matrixTransform(svg.getScreenCTM()!.inverse());
+    return [Math.min(120, Math.max(MIN_X, 120 - p.y)), Math.min(80, Math.max(0, p.x))];
+  };
+  const moveTo = (i: Sel, x: number, y: number) => {
+    if (i === "s") scene.shooter = [Math.min(x, 119.5), y];
+    else if (i >= 0) { scene.players[i].x = x; scene.players[i].y = y; }
+  };
+  const focusSel = () => svg.querySelector<SVGGElement>(`.p[data-i="${selected}"]`)?.focus({ preventScroll: true });
+  const selOf = (g: Element): Sel => ((g as SVGGElement).dataset.i === "s" ? "s" : Number((g as SVGGElement).dataset.i));
+  let drag: Sel | null = null, moved = false;
+  svg.addEventListener("pointerdown", e => {
+    const g = (e.target as Element).closest(".p");
+    if (!g) { selected = -1; render(); return; }
+    drag = selected = selOf(g); moved = false;
+    svg.setPointerCapture(e.pointerId); e.preventDefault(); render(); focusSel();
+  });
+  svg.addEventListener("pointermove", e => {
+    if (drag === null) return;
+    if (!moved) { push(); moved = true; } // шаг истории — только если игрока сдвинули
+    moveTo(drag, ...point(e)); changed();
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); });
+  });
+  const end = () => { if (drag !== null) { drag = null; render(); focusSel(); } };
+  svg.addEventListener("pointerup", end);
+  svg.addEventListener("pointercancel", end);
+  svg.addEventListener("keydown", e => {
+    const g = (e.target as Element).closest(".p");
+    if (!g) return;
+    const i = selOf(g), step = e.shiftKey ? 2 : 0.5;
+    const d = ({ ArrowUp: [step, 0], ArrowDown: [-step, 0], ArrowLeft: [0, -step], ArrowRight: [0, step] } as Record<string, number[]>)[e.key];
+    if (d) {
+      e.preventDefault(); push(); selected = i;
+      const [x, y] = i === "s" ? scene.shooter : [scene.players[i as number].x, scene.players[i as number].y];
+      moveTo(i, Math.min(120, Math.max(Math.min(x, MIN_X), x + d[0])), Math.min(80, Math.max(0, y + d[1]))); changed(); render(); focusSel();
+    } else if ((e.key === "Delete" || e.key === "Backspace") && i !== "s") { e.preventDefault(); selected = i; remove();
+      svg.querySelector<SVGGElement>('.p[data-i="s"]')?.focus({ preventScroll: true });
+    }
+  });
+  function remove() {
+    if (typeof selected !== "number" || selected < 0) return;
+    push(); scene.players.splice(selected, 1); selected = -1; changed(); render();
+  }
+  function add(kind: "opp" | "mate" | "gk") {
+    if (scene.players.length >= 22) return;
+    push();
+    const n = scene.players.length;
+    scene.players.push(kind === "gk" ? { x: 118.5, y: 40, mate: false, gk: true }
+      : { x: 102 + (n % 4) * 2, y: 30 + (n * 7) % 20, mate: kind === "mate", gk: false });
+    selected = scene.players.length - 1; changed(); render();
+  }
+
+  // ---------- события ----------
+  root.addEventListener("change", e => {
+    const t = e.target as HTMLSelectElement & HTMLInputElement;
+    if (t.dataset.cat) {
+      const f = t.dataset.cat;
+      push(); scene.cat[f] = t.value;
+      if (f === "assist_type") scene.cat.pass_height = t.value === "none" ? "none" : scene.cat.pass_height === "none" ? "Ground Pass" : scene.cat.pass_height;
+      if (f === "pass_height") scene.cat.assist_type = t.value === "none" ? "none" : scene.cat.assist_type === "none" ? "pass" : scene.cat.assist_type;
+      changed(); syncControls(); render();
+    } else if (t.dataset.flag) { push(); scene.flags[t.dataset.flag] = t.checked ? 1 : 0; changed(); render(); }
+  }, on);
+  root.addEventListener("click", e => {
+    const t = e.target as Element;
+    const chip = t.closest<HTMLElement>("[data-p]");
+    if (chip) { load(Number(chip.dataset.p)); return; }
+    const id = t.closest<HTMLElement>("[data-id]")?.dataset.id;
+    if (id === "addOpp") add("opp");
+    else if (id === "addMate") add("mate");
+    else if (id === "addGk") add("gk");
+    else if (id === "del") remove();
+    else if (id === "undo" && history.length) { scene = history.pop()!; selected = -1; syncControls(); resetTally(); render(); }
+    else if (id === "reset") load(preset);
+    else if (id === "shoot") shootOnce();
+    else if (id === "shoot100") shootMany();
+  }, on);
+  const onKey = (e: KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target as Element).closest("select, input")) {
+      e.preventDefault(); q<HTMLButtonElement>("undo").click();
+    }
+  };
+  document.addEventListener("keydown", onKey, on);
+  const ro = new ResizeObserver(() => render());
+  ro.observe(svg);
+
+  load(start);
+  return () => { disposed = true; ac.abort(); ro.disconnect(); };
+}
