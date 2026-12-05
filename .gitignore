@@ -1,0 +1,9 @@
+# скачанные события StatsBomb и таблица ударов: воспроизводятся src/load_shots.py и src/features.py
+/data/
+.venv/
+__pycache__/
+.pytest_cache/
+catboost_info/
+web/node_modules/
+web/dist/
+.DS_Store
