@@ -127,7 +127,8 @@ def export_matches(p_by_id, frames):
     for comp, (cid, sid, _) in [(k, v) for k, v in COMPETITIONS.items() if k in COMPETITION_RU]:
         key, title = COMPETITION_RU[comp]
         matches, by_match = [], {}
-        for m in sorted(fetch_json(f"{BASE}/matches/{cid}/{sid}.json"), key=lambda m: (m["match_date"], m["kick_off"] or "")):
+        schedule = fetch_json(f"{BASE}/matches/{cid}/{sid}.json")
+        for m in sorted(schedule, key=lambda m: (m["match_date"], m["kick_off"] or "")):
             home, away = m["home_team"]["home_team_name"], m["away_team"]["away_team_name"]
             g = shots[shots["match_id"] == m["match_id"]]
             assert set(g["team"]) <= {home, away}, (m["match_id"], set(g["team"]))
@@ -173,7 +174,8 @@ def main():
     X = prep.transform(df).astype(np.float32)
     nets, temperatures, preds = [], [], []
     for seed in SEEDS:
-        net, epochs = train_net(lambda n: AttentionNet(n), X[is_train], players[is_train], mask[is_train], y, groups, seed)
+        net, epochs = train_net(lambda n: AttentionNet(n), X[is_train], players[is_train], mask[is_train], y, groups,
+                                seed)
         t = fit_temperature(net, X[is_train], players[is_train], mask[is_train], y, groups)
         nets.append(net)
         temperatures.append(t)
@@ -203,7 +205,8 @@ def main():
             frames[s["id"]] = s["shot"].get("freeze_frame")
     examples = []
     for name, row in pick_examples(test, p[is_test]):
-        examples.append({"name": name, "player": row["player"], "team": team_ru(row["team"]), "minute": int(row["minute"]),
+        examples.append({"name": name, "player": row["player"], "team": team_ru(row["team"]),
+                         "minute": int(row["minute"]),
                          "period": int(row["period"]),
                          "competition": row["competition"], "goal": int(row["is_goal"]),
                          "statsbomb_xg": round(float(row["statsbomb_xg"]), 3), **scene(row, frames[row["id"]])})

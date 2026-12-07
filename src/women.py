@@ -71,8 +71,8 @@ def finetune(df, nets, X, players, mask):
     y, groups = df["is_goal"].to_numpy()[is_w], df["match_id"].to_numpy()[is_w]
     runs = []
     for seed, net in zip(SEEDS, nets):
-        tuned, epochs = train_net(lambda n: copy.deepcopy(net), X[is_w], players[is_w], mask[is_w], y, groups, seed,
-                                  lr=1e-4)
+        tuned, epochs = train_net(lambda n, net=net: copy.deepcopy(net), X[is_w], players[is_w], mask[is_w], y, groups,
+                                  seed, lr=1e-4)
         runs.append(predict(tuned, X, players, mask))
         print(f"  дообучение, сид {seed}: эпох {epochs}", flush=True)
     return np.mean(runs, axis=0)

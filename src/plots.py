@@ -2,7 +2,6 @@
 
     python src/plots.py
 """
-from pathlib import Path
 
 import matplotlib
 
@@ -51,7 +50,8 @@ def zone_map(train):
 
     fig, axes = plt.subplots(1, 2, figsize=(8, 3.9), layout="constrained")
     for ax, data, title, label, fmt in [
-        (axes[0], np.where(shots > 0, shots, np.nan), "Число ударов (лиги 2015/16, без пенальти)", "ударов в зоне 4×4 ярда", None),
+        (axes[0], np.where(shots > 0, shots, np.nan), "Число ударов (лиги 2015/16, без пенальти)",
+         "ударов в зоне 4×4 ярда", None),
         (axes[1], rate, "Доля голов", "доля голов (зоны с ≥30 ударами)", "pct"),
     ]:
         draw_half_pitch(ax)

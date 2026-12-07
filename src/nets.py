@@ -21,10 +21,10 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import torch  # noqa: E402
+from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 from scipy.optimize import minimize_scalar  # noqa: E402
 from scipy.special import expit  # noqa: E402
 from sklearn.compose import ColumnTransformer  # noqa: E402
@@ -35,7 +35,7 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler  # noqa: E402
 from torch import nn  # noqa: E402
 
 from baseline import CATEGORICAL, DATA, FLAGS, FRAME, GEO, logreg_full, metrics  # noqa: E402
-from features import GOAL_CENTER, POST_HIGH, POST_LOW, GOAL_X, in_triangle  # noqa: E402
+from features import GOAL_CENTER, GOAL_X, POST_HIGH, POST_LOW, in_triangle  # noqa: E402
 from plots import FIG, INK2, SEQ, draw_half_pitch  # noqa: E402
 from trees import CatBoost, holm, paired_bootstrap, split_by_match  # noqa: E402
 

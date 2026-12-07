@@ -1,0 +1,85 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/** Ошибки страницы и консоли за время теста. */
+function collectErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+  return errors;
+}
+
+async function noHorizontalScroll(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+/** Доля посчитанных клеток карты опасности: непосчитанные прозрачны. */
+const heatDone = (page: Page) => page.locator(".pitch image.heat").evaluate(async (img: SVGImageElement) => {
+  const href = img.getAttribute("href");
+  if (!href) return 0;
+  const im = new Image();
+  im.src = href;
+  await im.decode();
+  const c = Object.assign(document.createElement("canvas"), { width: im.width, height: im.height });
+  const ctx = c.getContext("2d")!;
+  ctx.drawImage(im, 0, 0);
+  const a = ctx.getImageData(0, 0, im.width, im.height).data;
+  let done = 0;
+  for (let i = 3; i < a.length; i += 4) if (a[i] > 0) done++;
+  return done / (a.length / 4);
+});
+
+test("Удар: сдвиг вратаря меняет xG, карта опасности строится целиком", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("#/udar");
+  const xg = page.locator('[data-id="xg"]');
+  await expect(xg).toHaveText(/^\d,\d\d$/);
+  const before = await xg.textContent();
+  const keeper = page.locator('.pitch .p[aria-label^="вратарь"]');
+  await keeper.focus();
+  for (let i = 0; i < 4; i++) await keeper.press("Shift+ArrowLeft"); // вратарь уходит от ближней штанги
+  await expect(xg).not.toHaveText(before!);
+
+  await page.getByRole("button", { name: "Карта опасности" }).click();
+  await expect(page.getByRole("button", { name: "Карта опасности" })).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => heatDone(page), { timeout: 15_000 }).toBe(1);
+  await noHorizontalScroll(page);
+  expect(errors).toEqual([]);
+});
+
+test("Матч: финал Евро-2024 со счётом, картой ударов и розыгрышем", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("#/match");
+  await expect(page.locator(".scorebar .digits")).toHaveText("2:1");
+  await expect(page.locator(".panels .chart").first().locator("circle")).not.toHaveCount(0);
+  await expect(page.locator(".outcome")).toHaveAttribute("aria-label", /^Победа .+ \d+%, ничья \d+%/);
+  await page.getByRole("button", { name: /^Сыграть/ }).click();
+  await expect(page.locator(".sim-head .muted")).toHaveText(/^10\s000 из 10\s000$/, { timeout: 15_000 });
+  await noHorizontalScroll(page);
+  expect(errors).toEqual([]);
+});
+
+test("Вратари: выбор вратаря обновляет карточку и адрес", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("#/vratari/seriea");
+  await expect(page.locator(".kdetail h2")).toHaveText("Samir Handanovič");
+  const second = page.locator(".krow").nth(1);
+  const name = (await second.locator(".who b").textContent())!;
+  await second.click();
+  await expect(page.locator(".kdetail h2")).toHaveText(name);
+  await expect(page).toHaveURL(new RegExp(`#/vratari/seriea/${encodeURIComponent(name)}$`));
+  await expect(page.locator(".kgoal circle")).not.toHaveCount(0);
+  await page.reload(); // ссылка на вратаря открывает его же
+  await expect(page.locator(".kdetail h2")).toHaveText(name);
+  await noHorizontalScroll(page);
+  expect(errors).toEqual([]);
+});
+
+test("Модель: таблица качества и схема сети", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("#/model");
+  await expect(page.locator(".qtable tbody tr")).toHaveCount(4);
+  await expect(page.locator("svg.arch")).toBeVisible();
+  await noHorizontalScroll(page);
+  expect(errors).toEqual([]);
+});

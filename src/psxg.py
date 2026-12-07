@@ -21,7 +21,8 @@ from sklearn.model_selection import GroupKFold
 
 from baseline import CATEGORICAL, DATA, FLAGS, GEO
 from export_web import OUT, team_ru
-from trees import FEATURES as PRE_SHOT, CatBoost, paired_bootstrap
+from trees import FEATURES as PRE_SHOT
+from trees import CatBoost, paired_bootstrap
 
 PSXG = GEO + FLAGS + ["has_frame", "n_def_in_cone"] + CATEGORICAL + ["end_y", "end_z"]
 # рейтинги: лиги по отдельности (от 40 ударов в створ), турниры сборных — сумма по турнирам вратаря (от 15)
@@ -63,7 +64,8 @@ def fit_predict(df):
         on.loc[fold.index, "psxg"] = model.predict_proba(fold)[:, 1]
         # xG до удара учится на всех ударах тех же матчей обучения, а не только на ударах в створ
         rest_matches = all_train[~all_train["match_id"].isin(fold["match_id"])]
-        on.loc[fold.index, "xg"] = CatBoost(PRE_SHOT).fit(rest_matches, rest_matches["is_goal"]).predict_proba(fold)[:, 1]
+        pre_shot = CatBoost(PRE_SHOT).fit(rest_matches, rest_matches["is_goal"])
+        on.loc[fold.index, "xg"] = pre_shot.predict_proba(fold)[:, 1]
     full = CatBoost(PSXG).fit(train, train["is_goal"])
     rest = on["split"] != "train"
     on.loc[rest, "psxg"] = full.predict_proba(on[rest])[:, 1]

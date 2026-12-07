@@ -1,0 +1,7 @@
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+# zip без strict: длины совпадают по построению, а в plots.py палитра длиннее списка моделей
+ignore = ["B905"]
