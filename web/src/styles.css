@@ -198,6 +198,16 @@ select {
 
 .mini { display: none; }
 
+.pitch .heat { opacity: 0; transition: opacity 0.35s ease-out; pointer-events: none; }
+.pitch.heat-on .disc { stroke: var(--night); stroke-width: 0.7; }
+.pitch.heat-on .p:focus-visible .disc, .pitch.heat-on .p.sel .disc { stroke: var(--chalk); } /* янтарное выделение слилось бы с картой */
+.btn[aria-pressed="true"] { border-color: var(--lamp); color: var(--lamp); }
+.heat-legend { margin-top: 12px; font-size: 14px; color: var(--mist); }
+.heat-legend p { margin: 0 0 8px; max-width: 62ch; }
+.heat-scale { display: grid; grid-template-columns: 1fr auto 1fr; max-width: 320px; row-gap: 4px; }
+.heat-scale i { grid-column: 1 / -1; height: 10px; border-radius: 5px; }
+.heat-scale span:last-child { text-align: right; }
+
 /* ---------- режим «Матч» ---------- */
 .match-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 32px; align-items: start; }
 .picker { position: sticky; top: 12px; display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 10px; max-height: calc(100vh - 24px); }
@@ -353,5 +363,5 @@ details.all-shots summary { cursor: pointer; color: var(--mist); min-height: 44p
   .waffle { grid-template-columns: repeat(20, 1fr); gap: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .track i, .outcome div, .scores i { transition: none; }
+  .track i, .outcome div, .scores i, .pitch .heat { transition: none; }
 }

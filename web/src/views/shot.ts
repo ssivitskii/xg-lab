@@ -20,6 +20,14 @@ const DEFAULT: Preset = {
   flags: { under_pressure: 0, first_time: 1, one_on_one: 0, open_goal: 0, follows_dribble: 0, aerial_won: 0 },
 };
 const MIN_X = 78; // видно 42 ярда от линии ворот, игроки дальше рисуются у края
+// карта опасности: клетки 2×2 ярда, центры x = 119…79, y = 1…79; цвет от тёмного к янтарному до xG 0,4,
+// корень растягивает малые значения: большая часть поля — xG меньше 0,1
+const HEAT_COLS = 40, HEAT_ROWS = 21, HEAT_MAX = 0.4;
+const HEAT_LOW = [16, 33, 40], HEAT_HIGH = [255, 181, 71];
+const heatColor = (v: number) => {
+  const t = Math.min(1, v / HEAT_MAX) ** 0.5;
+  return HEAT_LOW.map((c, i) => Math.round(c + (HEAT_HIGH[i] - c) * t));
+};
 const WAFFLE = 100;
 const toSvg = (x: number, y: number): [number, number] => [y, 120 - x];
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o));
@@ -82,6 +90,11 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
           <button class="btn" data-id="del" disabled>Убрать выбранного</button>
           <button class="btn" data-id="undo" disabled>Отменить</button>
           <button class="btn" data-id="reset">Сбросить сцену</button>
+          <button class="btn" data-id="heat" aria-pressed="false">Карта опасности</button>
+        </div>
+        <div class="heat-legend" data-id="heatLegend" hidden>
+          <p>Каким был бы xG, если бы бьющий стоял в этой точке при той же расстановке. Двигайте защитников и вратаря — карта перестроится.</p>
+          <div class="heat-scale"><i data-id="heatBar"></i><span>0</span><span>0,2</span><span>0,4 и выше</span></div>
         </div>
         <div class="legend">
           <span><i style="background:var(--lamp)"></i>бьющий</span>
@@ -136,6 +149,9 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
   s("path", { d: "M 32.7 18 A 10 10 0 0 0 47.3 18", ...L }, lines);
   s("circle", { cx: 40, cy: 12, r: 0.35, fill: "var(--chalk)" }, lines);
   const net = s("rect", { x: 36, y: -2.4, width: 8, height: 2.4, fill: "rgba(230,236,231,.1)", stroke: "var(--chalk)", "stroke-width": 0.45 }, lines);
+  const heat = s("image", { class: "heat", x: 0, y: 0, width: 80, height: 42, preserveAspectRatio: "none",
+    "aria-hidden": "true" });
+  lines.insertBefore(heat, lines.children[7]); // над полосами газона, под разметкой
   const cone = s("polygon", { fill: "var(--lamp)", opacity: 0.16 }, svg);
   const layer = s("g", {}, svg);
   const ball = s("circle", { r: 0.8, fill: "#fff", opacity: 0 }, svg);
@@ -177,7 +193,47 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
   }
 
   // ---------- отрисовка ----------
+  // ---------- карта опасности ----------
+  const canvas = Object.assign(document.createElement("canvas"), { width: HEAT_COLS, height: HEAT_ROWS });
+  const ctx = canvas.getContext("2d")!, pixels = ctx.createImageData(HEAT_COLS, HEAT_ROWS);
+  let heatOn = false, heatKey = "", heatJob = 0;
+  q("heatBar").style.background = `linear-gradient(to right, ${Array.from({ length: 11 }, (_, i) =>
+    `rgb(${heatColor(i / 10 * HEAT_MAX).join(",")}) ${i * 10}%`).join(", ")})`;
+  /** Пересчёт по клеткам кусками по ~8 мс, от ворот к центру поля: прежняя карта перекрашивается волной. */
+  function updateHeat() {
+    const key = JSON.stringify([scene.players, scene.cat, scene.flags]); // бьющий карту не меняет
+    if (!heatOn || key === heatKey) return;
+    heatKey = key;
+    const job = ++heatJob, probe: Scene = clone(scene);
+    let cell = 0;
+    const step = () => {
+      if (job !== heatJob || disposed) return;
+      const t0 = performance.now();
+      for (; cell < HEAT_COLS * HEAT_ROWS && performance.now() - t0 < 8; cell++) {
+        const r = Math.floor(cell / HEAT_COLS), c = cell % HEAT_COLS;
+        probe.shooter = [119 - 2 * r, 1 + 2 * c];
+        pixels.data.set([...heatColor(attentionXg(model, probe)), 235], cell * 4); // сквозь карту чуть видны полосы газона
+      }
+      ctx.putImageData(pixels, 0, 0);
+      heat.setAttribute("href", canvas.toDataURL());
+      if (cell < HEAT_COLS * HEAT_ROWS) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  function toggleHeat() {
+    heatOn = !heatOn;
+    q("heat").setAttribute("aria-pressed", String(heatOn));
+    q("heatLegend").hidden = !heatOn;
+    heat.style.opacity = heatOn ? "1" : "0";
+    cone.style.display = heatOn ? "none" : ""; // створ того же цвета мешал бы читать карту
+    svg.classList.toggle("heat-on", heatOn); // фишкам — тёмная обводка, иначе бьющий и вратарь сливаются с картой
+    if (!heatOn) heatJob++; // незаконченный пересчёт больше не нужен
+    heatKey = "";
+    updateHeat();
+  }
+
   function render() {
+    updateHeat();
     const [sx, sy] = toSvg(Math.max(scene.shooter[0], MIN_X), scene.shooter[1]);
     cone.setAttribute("points", `${sx},${sy} ${POST_LOW},0 ${POST_HIGH},0`);
     layer.replaceChildren();
@@ -381,6 +437,7 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     else if (id === "reset") load(preset);
     else if (id === "shoot") shootOnce();
     else if (id === "shoot100") shootMany();
+    else if (id === "heat") toggleHeat();
   }, on);
   const onKey = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target as Element).closest("select, input")) {
