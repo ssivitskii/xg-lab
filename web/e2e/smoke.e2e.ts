@@ -71,6 +71,9 @@ test("Вратари: выбор вратаря обновляет карточ�
   await expect(page.locator(".kgoal circle")).not.toHaveCount(0);
   await page.reload(); // ссылка на вратаря открывает его же
   await expect(page.locator(".kdetail h2")).toHaveText(name);
+  // навык или удача: четыре кривые и таблица с теми же метриками
+  await expect(page.locator(".skill-block svg.skill path[stroke-width='2']")).toHaveCount(4);
+  await expect(page.locator(".skill-block .qtable tbody tr")).toHaveCount(4);
   await noHorizontalScroll(page);
   expect(errors).toEqual([]);
 });

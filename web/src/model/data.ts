@@ -22,6 +22,9 @@ export interface Keeper {
   s: [number, number, number, number][];
 }
 export interface KeeperGroup { key: string; title: string; minShots: number; goals: number; psxg: number; keepers: Keeper[] }
+/** Повторяемость остатка удара: τ² — дисперсия навыка на удар (с 95% интервалом), noise — случая. */
+export interface SkillMetric { key: string; title: string; onTarget: boolean; tau2: number; tau2Lo: number; tau2Hi: number; noise: number }
+export interface Skill { metrics: SkillMetric[]; season: { keeper: number; shooter: number } }
 
 const cache = new Map<string, Promise<unknown>>();
 export function load<T>(path: string): Promise<T> {
@@ -37,6 +40,7 @@ export function load<T>(path: string): Promise<T> {
 export const loadModel = () => load<Model>("model.json");
 export const loadTournaments = () => load<Tournament[]>("matches.json");
 export const loadKeepers = () => load<KeeperGroup[]>("keepers.json");
+export const loadSkill = () => load<Skill>("skill.json");
 export const loadShots = (key: string) => load<Record<string, Shot[]>>(`shots/${key}.json`);
 
 /** Сцена для модели из записи удара. */

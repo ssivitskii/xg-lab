@@ -1,6 +1,6 @@
 // Режим «Вратари»: post-shot xG и сколько голов вратарь спас сверх среднего. Данные — src/psxg.py.
-import { loadKeepers, type Keeper, type KeeperGroup } from "../model/data";
-import { fmt, h, reducedMotion, s, tooltip } from "../ui/dom";
+import { loadKeepers, loadSkill, type Keeper, type KeeperGroup, type Skill, type SkillMetric } from "../model/data";
+import { fmt, h, pct, reducedMotion, s, tooltip } from "../ui/dom";
 
 // качество на ударах в створ турниров, которых модель не видела (src/psxg.py)
 const QUALITY: [string, string, string, string, string][] = [
@@ -16,14 +16,92 @@ const VERDICT = {
   below: "Ниже полосы: пропустил больше, чем объясняет невезение.",
   inside: "В пределах полосы: от среднего вратаря не отличить, такой результат мог дать и случай.",
 };
-const shotsWord = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? "удар" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "удара" : "ударов");
+// навык или удача: короткие подписи и цвета линий; xG за удар — проверка метода, поэтому пунктиром
+const SKILL_LOOK: Record<string, [string, string, string?]> = {
+  keeper: ["вратарь", "var(--lamp)"], finishing: ["голы − xG", "var(--away)"],
+  execution: ["PSxG − xG", "var(--chalk)"], selection: ["xG за удар", "var(--mist)", "5 4"],
+};
+const share = (m: SkillMetric, n: number, tau2 = m.tau2) => (tau2 > 0 ? n * tau2 / (n * tau2 + m.noise) : 0);
+const halfAt = (m: SkillMetric, tau2: number) => (tau2 > 0 ? m.noise / tau2 : Infinity); // ударов до доли навыка 1/2
+const round2 = (v: number) => (v === Infinity ? v : v < 10 ? Math.round(v) : Number(v.toPrecision(2)));
+const shown = (v: number) => (v === Infinity ? "∞" : round2(v).toLocaleString("ru-RU"));
+
+const plural = (n: number, one: string, few: string, many: string) =>
+  n % 10 === 1 && n % 100 !== 11 ? one : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? few : many;
+const shotsWord = (n: number) => plural(n, "удар", "удара", "ударов");
+const onShots = (n: number) => `на ${n} ${plural(n, "ударе", "ударах", "ударах")}`;
+
+function zeroNote(skill: Skill): string {
+  const zero = skill.metrics.filter(m => m.tau2Lo <= 0).map(m => `«${m.title}»`);
+  if (!zero.length) return "Интервал — бутстрэп по игрокам; ни у одной метрики он не включает нулевой навык.";
+  const list = zero.length > 1 ? `${zero.slice(0, -1).join(", ")} и ${zero.at(-1)}` : zero[0];
+  return `Интервал — бутстрэп по игрокам. У ${zero.length > 1 ? "метрик" : "метрики"} ${list} он включает нулевой навык: одного сезона мало, чтобы доказать, что навык вообще есть.`;
+}
+
+function skillSection(skill: Skill, tip: ReturnType<typeof tooltip>): HTMLElement {
+  const by = Object.fromEntries(skill.metrics.map(m => [m.key, m]));
+  const seasonOf = (m: SkillMetric) => (m.key === "keeper" ? skill.season.keeper : skill.season.shooter);
+  const narrow = matchMedia("(max-width: 600px)").matches; // на телефоне уже, чтобы подписи не мельчали
+  const W = narrow ? 420 : 640, H = narrow ? 300 : 270, pad = { l: 44, r: 92, t: 10, b: 38 }, N0 = 10, N1 = 3000;
+  const X = (n: number) => pad.l + (W - pad.l - pad.r) * Math.log(n / N0) / Math.log(N1 / N0);
+  const Y = (r: number) => H - pad.b - (H - pad.t - pad.b) * r;
+  const svg = s("svg", { class: "chart skill", viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": `Доля навыка в рейтинге в зависимости от числа ударов. На сезоне: ${skill.metrics.map(m => `${SKILL_LOOK[m.key][0]} ${pct(share(m, seasonOf(m)))}`).join(", ")}` });
+  const [s0, s1] = [skill.season.shooter, skill.season.keeper].sort((a, b) => a - b);
+  s("rect", { x: X(s0) - 2, y: pad.t, width: X(s1) - X(s0) + 4, height: H - pad.t - pad.b, fill: "var(--line)" }, svg);
+  s("text", { x: X(s1) + 6, y: Y(0.6) }, svg).textContent = "один сезон";
+  for (const r of [0, 0.25, 0.5, 0.75, 1]) {
+    s("path", { d: `M ${pad.l} ${Y(r)} H ${W - pad.r}`, stroke: "var(--line)", "stroke-width": r === 0.5 ? 1.2 : 0.8 }, svg);
+    s("text", { x: pad.l - 8, y: Y(r) + 4, "text-anchor": "end" }, svg).textContent = pct(r);
+  }
+  for (const n of [10, 30, 100, 300, 1000, 3000]) s("text", { x: X(n), y: H - pad.b + 18, "text-anchor": "middle" }, svg).textContent = n.toLocaleString("ru-RU");
+  s("text", { x: (pad.l + W - pad.r) / 2, y: H - 4, "text-anchor": "middle" }, svg).textContent = "ударов в рейтинге (у вратаря — в створ)";
+  const grid = Array.from({ length: 81 }, (_, i) => N0 * (N1 / N0) ** (i / 80));
+  for (const m of skill.metrics) {
+    const [label, color, dash] = SKILL_LOOK[m.key];
+    s("path", { d: grid.map((n, i) => `${i ? "L" : "M"} ${X(n).toFixed(1)} ${Y(share(m, n)).toFixed(1)}`).join(" "), fill: "none",
+      stroke: color, "stroke-width": 2, "stroke-dasharray": dash ?? "none", "stroke-linejoin": "round" }, svg);
+    s("text", { class: "lbl", x: W - pad.r + 6, y: Y(share(m, N1)) + 4, style: `fill:${color}` }, svg).textContent = label;
+  }
+  const cross = s("line", { y1: pad.t, y2: H - pad.b, stroke: "var(--mist)", "stroke-width": 1, opacity: 0 }, svg);
+  const hit = s("rect", { x: pad.l, y: pad.t, width: W - pad.l - pad.r, height: H - pad.t - pad.b, fill: "transparent" }, svg);
+  hit.addEventListener("pointermove", e => {
+    const box = svg.getBoundingClientRect(), x = (e.clientX - box.left) / box.width * W;
+    const n = Math.round(N0 * (N1 / N0) ** Math.min(1, Math.max(0, (x - pad.l) / (W - pad.l - pad.r))));
+    cross.setAttribute("x1", String(X(n))); cross.setAttribute("x2", String(X(n))); cross.setAttribute("opacity", "1");
+    tip.show([h("b", { text: `${n.toLocaleString("ru-RU")} ${shotsWord(n)}: доля навыка` }),
+      ...skill.metrics.flatMap(m => [h("br"), `${SKILL_LOOK[m.key][0]}: ${pct(share(m, n))}`])], e.clientX, e.clientY);
+  });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("opacity", "0"); tip.hide(); });
+  const legend = h("div", { class: "chart-legend" }, ...skill.metrics.map(m =>
+    h("span", {}, h("span", { class: "swatch", style: `background:${SKILL_LOOK[m.key][1]};margin-left:0` }), m.title)));
+
+  const table = h("table", { class: "qtable" },
+    h("thead", {}, h("tr", {}, ...["", "Доля навыка за сезон", "Навык — половина рейтинга с", "95% интервал"].map(c => h("th", { text: c })))),
+    h("tbody", {}, ...skill.metrics.map(m => h("tr", { class: m.key === "selection" ? "ref" : "" },
+      h("td", { text: m.title }),
+      h("td", { text: `${pct(share(m, seasonOf(m)))} ${onShots(seasonOf(m))}` }),
+      h("td", { text: `${shown(halfAt(m, m.tau2))} ${shotsWord(round2(halfAt(m, m.tau2)))}` }),
+      h("td", { text: `${shown(halfAt(m, m.tau2Hi))}–${shown(halfAt(m, m.tau2Lo))}` })))));
+  const k = by.keeper, f = by.finishing, x = by.execution, sel = by.selection;
+  return h("section", { class: "about skill-block" },
+    h("h2", { text: "Навык или удача" }),
+    h("p", { class: "muted", text: "Матчи каждого игрока лиг 2015/16 делим на две случайные половины. Если рейтинг измеряет умение, то кто хорош в одной половине, хорош и в другой. Случай в разных матчах независим, поэтому сходство половин показывает долю навыка, а по ней видно, сколько ударов нужно, чтобы рейтингу верить." }),
+    legend, svg as unknown as Node,
+    h("p", { text: `Основной вратарь видит за сезон около ${skill.season.keeper} ударов в створ, и его рейтинг на ${pct(share(k, skill.season.keeper))} навык, а на остальное — случай. Половиной навыка рейтинг станет примерно к ${shown(halfAt(k, k.tau2))} ударам, то есть примерно за ${Math.round(halfAt(k, k.tau2) / skill.season.keeper)} ${plural(Math.round(halfAt(k, k.tau2) / skill.season.keeper), "сезон", "сезона", "сезонов")}, а то, что навыка нет вовсе, один сезон не исключает. Поэтому вратари выше полосы — скорее удачный сезон, чем доказанный класс.` }),
+    h("p", { text: `У бьющих то же: голы минус xG за сезон — около ${pct(share(f, skill.season.shooter))} навыка даже у самых бьющих игроков. Устойчивее исполнение — PSxG минус xG, то есть насколько удачно игрок направляет мяч: ${pct(share(x, skill.season.shooter))}. Проверка метода — xG за удар, из каких позиций игрок бьёт: это видно уже по ${shown(halfAt(sel, sel.tau2))} ударам.` }),
+    h("div", { class: "scroll-x" }, table),
+    h("ul", { class: "limits" },
+      h("li", { text: "Уровень лиги вычтен, но команда перед вратарём и партнёры бьющего постоянны внутри сезона. Сходство половин включает и их, так что это верхняя оценка личного навыка." }),
+      h("li", { text: zeroNote(skill) })));
+}
 
 export function keepersView(root: HTMLElement, args: string[]): () => void {
   let alive = true;
   const tip = tooltip();
   root.replaceChildren(h("p", { class: "loading", text: "Загружаем вратарей…" }));
   (async () => {
-    const groups = await loadKeepers();
+    const [groups, skill] = await Promise.all([loadKeepers(), loadSkill()]);
     if (!alive) return;
     let group = groups.find(g => g.key === args[0]) ?? groups[0];
     let keeper = group.keepers[0];
@@ -134,6 +212,7 @@ export function keepersView(root: HTMLElement, args: string[]): () => void {
       h("p", { class: "lede", text: "PSxG — вероятность гола, когда уже известно, куда летит мяч. Сумма PSxG ударов в створ минус пропущенные — сколько голов вратарь спас сверх среднего. Серая полоса — разброс, который дал бы средний вратарь на тех же ударах только из-за случая." }),
       chips, summary,
       h("div", { class: "keepers-layout" }, list, detail),
+      skillSection(skill, tip),
       h("section", { class: "about" },
         h("h2", { text: "Насколько точна PSxG" }),
         h("p", { class: "muted", text: "Удары в створ турниров, которых модели не видели. Меньше log loss и больше ROC-AUC — лучше." }),

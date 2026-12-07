@@ -10,6 +10,10 @@ PSxG — вероятность гола после удара в створ, к
 разброс, который получил бы средний вратарь на тех же ударах только из-за случая. ЧМ-2018 в рейтинг не входит:
 там точка удара размечена по-старому (часть сейвов на линии ворот, часть голов — нет), и PSxG на нём заметно хуже.
 
+Навык или удача: матчи игрока в лигах делятся на две случайные половины; ковариация его «остатков» (например,
+спасённых голов) между половинами — постоянная часть, то есть навык, а остальной разброс — случай. Отсюда доля
+навыка в рейтинге по n ударам: n·τ² / (n·τ² + σ²).
+
     python src/psxg.py
 """
 import json
@@ -33,6 +37,13 @@ GROUPS = {
     "test_women": ("women", "Сборные, женщины: 2019–2025"), "extra_women": ("women", "Сборные, женщины: 2019–2025"),
 }
 TOURNAMENTS = ("men", "women")
+# остаток удара, повторяемость которого проверяем: ключ, подпись, только удары в створ, чей навык, остаток
+SKILL = [
+    ("keeper", "Вратарь: спасённые голы", True, "keeper", lambda d: d["psxg"] - d["is_goal"]),
+    ("finishing", "Бьющий: голы минус xG", False, "player", lambda d: d["is_goal"] - d["xg"]),
+    ("execution", "Бьющий: PSxG минус xG", False, "player", lambda d: d["psxg"] - d["xg"]),
+    ("selection", "Бьющий: xG за удар", False, "player", lambda d: d["xg"]),
+]
 
 
 def load():
@@ -54,24 +65,30 @@ def load():
 
 
 def fit_predict(df):
-    """PSxG и xG до удара для всех ударов в створ: out-of-fold на лигах, модель на всех лигах — на турнирах."""
-    on = df[df["on_target"] == 1].copy()
-    train, all_train = on[on["split"] == "train"], df[df["split"] == "train"]
-    on["psxg"] = on["xg"] = np.nan
-    for tr, te in GroupKFold(5).split(train, groups=train["match_id"]):
-        fold = train.iloc[te]
-        model = CatBoost(PSXG).fit(train.iloc[tr], train["is_goal"].iloc[tr])
-        on.loc[fold.index, "psxg"] = model.predict_proba(fold)[:, 1]
-        # xG до удара учится на всех ударах тех же матчей обучения, а не только на ударах в створ
-        rest_matches = all_train[~all_train["match_id"].isin(fold["match_id"])]
-        pre_shot = CatBoost(PRE_SHOT).fit(rest_matches, rest_matches["is_goal"])
-        on.loc[fold.index, "xg"] = pre_shot.predict_proba(fold)[:, 1]
-    full = CatBoost(PSXG).fit(train, train["is_goal"])
-    rest = on["split"] != "train"
-    on.loc[rest, "psxg"] = full.predict_proba(on[rest])[:, 1]
-    on.loc[rest, "xg"] = CatBoost(PRE_SHOT).fit(all_train, all_train["is_goal"]).predict_proba(on[rest])[:, 1]
+    """xG до удара для всех ударов, PSxG для ударов в створ: out-of-fold на лигах, на турнирах — модели по лигам."""
+    df = df.copy()
+    on_target = df["on_target"] == 1
+    train = df["split"] == "train"
+    df["psxg"] = df["xg"] = np.nan
+    # фолды матчей — по ударам в створ, как у PSxG; остальные удары матча идут в тот же фолд
+    on_train = df[train & on_target]
+    fold_of = {m: i for i, (_, te) in enumerate(GroupKFold(5).split(on_train, groups=on_train["match_id"]))
+               for m in on_train["match_id"].iloc[te]}
+    folds = df["match_id"].map(fold_of).where(train)
+    for i in range(5):
+        rest, fold = df[train & (folds != i)], df[folds == i]
+        model = CatBoost(PSXG).fit(rest[rest["on_target"] == 1], rest.loc[rest["on_target"] == 1, "is_goal"])
+        fold_on = fold[fold["on_target"] == 1]
+        df.loc[fold_on.index, "psxg"] = model.predict_proba(fold_on)[:, 1]
+        # xG до удара учится на всех ударах матчей обучения, а не только на ударах в створ
+        df.loc[fold.index, "xg"] = CatBoost(PRE_SHOT).fit(rest, rest["is_goal"]).predict_proba(fold)[:, 1]
+    full = CatBoost(PSXG).fit(df[train & on_target], df.loc[train & on_target, "is_goal"])
+    test_on = ~train & on_target
+    df.loc[test_on, "psxg"] = full.predict_proba(df[test_on])[:, 1]
+    df.loc[~train, "xg"] = CatBoost(PRE_SHOT).fit(df[train], df.loc[train, "is_goal"]).predict_proba(df[~train])[:, 1]
+    df.loc[~on_target, "psxg"] = 0.0
     print(f"PSxG: деревьев {full.n_iter_}")
-    return on, full
+    return df
 
 
 def quality(on):
@@ -127,13 +144,76 @@ def keepers(on):
     return out
 
 
+def skill_variance(units, e, n, rng, bias=0.0, splits=200):
+    """Дисперсия навыка на удар τ² по строкам «игрок × матч»: units — номер игрока, e — сумма остатков, n — удары.
+
+    Матчи игрока делятся пополам случайно; случай в разных матчах независим, поэтому ковариация сумм половин
+    держится только на постоянной части: E[e_A·e_B] = (τ² − bias)·n_A·n_B, где bias — сдвиг от вычитания
+    среднего по лиге (по игрокам). Среднее по splits разбиениям."""
+    size, out = units.max() + 1, []
+    for _ in range(splits):
+        a = rng.random(len(e)) < 0.5
+        ea, eb = np.bincount(units, e * a, size), np.bincount(units, e * ~a, size)
+        na, nb = np.bincount(units, n * a, size), np.bincount(units, n * ~a, size)
+        out.append((ea * eb + bias * na * nb).sum() / (na * nb).sum())
+    return float(np.mean(out))
+
+
+def skill_estimate(d, who, rng, boots=300):
+    """τ² с 95% интервалом и случайная часть на удар σ² по ударам d: столбцы who, competition, match_id, r."""
+    league = d.groupby("competition")["r"]
+    r = d["r"] - league.transform("mean")  # уровень лиги — не навык игрока
+    # вычитание среднего связывает любые два удара лиги ковариацией −σ²/N; её возвращаем
+    bias_of = (r**2).groupby(d["competition"]).mean() / league.size()
+    g = pd.DataFrame({"who": d[who], "match": d["match_id"], "r": r,
+                      "bias": d["competition"].map(bias_of)}).groupby(["who", "match"])
+    g = g.agg(e=("r", "sum"), n=("r", "size"), bias=("bias", "first")).reset_index()
+    units = pd.factorize(g["who"])[0]
+    e, n = g["e"].to_numpy(), g["n"].to_numpy().astype(float)
+    bias = g.groupby(units)["bias"].mean().to_numpy()
+    tau2 = skill_variance(units, e, n, rng, bias)
+    # случай считаем по суммам за матч: удары одного матча связаны (добивания, один вратарь)
+    noise = float((e**2).sum() / n.sum() - tau2 * (n**2).sum() / n.sum())
+    # интервал — бутстрэп по игрокам: повторно выбранный игрок становится новым
+    rows = np.split(np.argsort(units, kind="stable"), np.cumsum(np.bincount(units))[:-1])
+    sample = []
+    for _ in range(boots):
+        pick = rng.integers(0, len(rows), len(rows))
+        idx = np.concatenate([rows[u] for u in pick])
+        sample.append(skill_variance(np.repeat(np.arange(len(pick)), [len(rows[u]) for u in pick]),
+                                     e[idx], n[idx], rng, bias[pick], splits=20))
+    lo, hi = np.percentile(sample, [2.5, 97.5]) if boots else (np.nan, np.nan)
+    return {"tau2": tau2, "tau2Lo": float(lo), "tau2Hi": float(hi), "noise": noise}
+
+
+def skill(shots, boots=300):
+    lg, rng, out = shots[shots["split"] == "train"], np.random.default_rng(0), []
+    print("\n== Навык или удача: лиги 2015/16, доля навыка в рейтинге по n ударам ==")
+    for key, title, on_target, who, residual in SKILL:
+        d = lg[lg["on_target"] == 1] if on_target else lg
+        d = d.assign(r=residual(d)).dropna(subset=[who])
+        v = skill_estimate(d, who, rng, boots)
+        tau2, noise = v["tau2"], v["noise"]
+        tau, half = [np.sqrt(max(v[k], 0)) for k in ("tau2", "tau2Lo", "tau2Hi")], [  # ударов до доли навыка 1/2
+            f"{noise / v[k]:.0f}" if v[k] > 0 else "∞" for k in ("tau2", "tau2Hi", "tau2Lo")]
+        print(f"  {title:26s} игроков {d[who].nunique():4d}, ударов {len(d):5d}: τ {tau[0]:.4f} [{tau[1]:.4f}; "
+              f"{tau[2]:.4f}], σ {np.sqrt(noise):.3f}, половина навыка с {half[0]} ударов [{half[1]}; {half[2]}], "
+              f"на 100 ударах {100 * tau2 / (100 * tau2 + noise):.2f}")
+        out.append({"key": key, "title": title, "onTarget": on_target, **{k: float(f"{x:.4g}") for k, x in v.items()}})
+    on = lg[lg["on_target"] == 1].groupby("keeper").size()
+    season = {"keeper": int(on[on >= 40].median()), "shooter": int(lg.groupby("player").size().nlargest(50).median())}
+    print(f"  сезон: основной вратарь {season['keeper']} ударов в створ, 50 самых бьющих — {season['shooter']} ударов")
+    return {"metrics": out, "season": season}
+
+
 def main():
     pd.set_option("display.width", 200)
-    on, _ = fit_predict(load())
+    shots = fit_predict(load())
+    on = shots[shots["on_target"] == 1]
     quality(on)
-    data = keepers(on)
-    (OUT / "keepers.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
-    print(f"\nkeepers.json: {(OUT / 'keepers.json').stat().st_size / 1e3:.0f} КБ")
+    for name, data in [("keepers.json", keepers(on)), ("skill.json", skill(shots))]:
+        (OUT / name).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+        print(f"\n{name}: {(OUT / name).stat().st_size / 1e3:.0f} КБ")
 
 
 if __name__ == "__main__":
