@@ -15,6 +15,14 @@ export interface Shot {
   c: string[]; f: number[]; fr: [number, number, number][];
 }
 
+/** Вратарь (src/psxg.py): удары в створ против него, пропущенные голы, сумма PSxG, полоса случая ±1,96·√Σp(1−p);
+ *  s — удары [y на линии ворот, высота, PSxG, гол], ярды StatsBomb, штанги в y = 36 и 44. */
+export interface Keeper {
+  name: string; team: string; matches: number; shots: number; goals: number; psxg: number; band: number;
+  s: [number, number, number, number][];
+}
+export interface KeeperGroup { key: string; title: string; minShots: number; goals: number; psxg: number; keepers: Keeper[] }
+
 const cache = new Map<string, Promise<unknown>>();
 export function load<T>(path: string): Promise<T> {
   if (!cache.has(path)) {
@@ -28,6 +36,7 @@ export function load<T>(path: string): Promise<T> {
 
 export const loadModel = () => load<Model>("model.json");
 export const loadTournaments = () => load<Tournament[]>("matches.json");
+export const loadKeepers = () => load<KeeperGroup[]>("keepers.json");
 export const loadShots = (key: string) => load<Record<string, Shot[]>>(`shots/${key}.json`);
 
 /** Сцена для модели из записи удара. */

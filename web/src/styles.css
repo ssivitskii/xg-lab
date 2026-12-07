@@ -277,9 +277,49 @@ details.all-shots summary { cursor: pointer; color: var(--mist); min-height: 44p
 .limits { padding-left: 20px; max-width: 70ch; }
 .limits li { margin: 6px 0; }
 
+/* ---------- режим «Вратари» ---------- */
+.keepers-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap: 32px; align-items: start; margin-top: 16px; }
+.klist { display: grid; gap: 2px; max-height: calc(100vh - 140px); overflow-y: auto; padding-right: 4px; scrollbar-width: thin; }
+.khead, .krow { display: grid; grid-template-columns: minmax(0, 220px) minmax(120px, 1fr) 52px; gap: 14px; align-items: center; }
+.khead { position: sticky; top: 0; z-index: 1; background: var(--night); padding: 4px 10px 8px; font-size: 12px; color: var(--mist); }
+.khead span:last-child { text-align: right; }
+.khead .axis { display: flex; justify-content: space-between; }
+.khead i { font-style: normal; }
+.krow { text-align: left; border: 0; background: transparent; border-radius: var(--radius); padding: 7px 10px; min-height: 48px; cursor: pointer; }
+.krow:hover { background: var(--night-2); }
+.krow[aria-pressed="true"] { background: var(--night-2); box-shadow: inset 2px 0 0 var(--lamp); }
+.krow .who { display: grid; min-width: 0; }
+.krow .who b { font-weight: 500; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.krow .who small { color: var(--mist); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.krow .track { position: relative; height: 18px; background: none; overflow: visible; }
+.krow .track i { position: absolute; display: block; }
+.krow .band { top: 5px; height: 8px; border-radius: 4px; background: rgba(230, 236, 231, 0.12); }
+.krow .zero { left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(230, 236, 231, 0.3); }
+.krow .dot { top: 4px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--chalk); box-shadow: 0 0 0 2px var(--night); }
+.krow.above .dot { background: var(--lamp); }
+.krow.below .dot { background: var(--rival); }
+.krow .val { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 14px; }
+.krow.above .val { color: var(--lamp); }
+.kdetail { position: sticky; top: 12px; display: grid; gap: 14px; }
+.kdetail h2 { margin: 0; font-size: 24px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.kteam { margin: -10px 0 0; }
+.ksaved { display: flex; align-items: flex-end; gap: 16px; }
+.ksaved .digits { font-size: clamp(64px, 7vw, 92px); }
+.ksaved.below .digits { color: #FF9C8F; text-shadow: 0 0 18px rgba(201, 82, 74, 0.35); }
+.ksaved.inside .digits { color: var(--chalk); text-shadow: none; }
+.ksaved span:last-child { color: var(--mist); font-size: 14px; line-height: 1.35; padding-bottom: 6px; }
+.kverdict { margin: 0; font-weight: 600; }
+.kgoal { margin: 4px 0 0; }
+.kgoal figcaption { color: var(--mist); font-size: 14px; margin-top: 8px; }
+.chart.goal circle { cursor: default; }
+.qtable td.ours { color: var(--lamp); font-weight: 600; }
+.keepers-layout + .about { margin-top: 12px; }
+
 /* ---------- узкие экраны ---------- */
 @media (max-width: 1000px) {
-  .shot-layout, .match-layout, .panels { grid-template-columns: minmax(0, 1fr); }
+  .shot-layout, .match-layout, .panels, .keepers-layout { grid-template-columns: minmax(0, 1fr); }
+  .kdetail { position: static; order: -1; }
+  .klist { max-height: 520px; }
   .picker { position: static; max-height: none; }
   .mlist { max-height: 300px; }
   .mini {
@@ -307,6 +347,9 @@ details.all-shots summary { cursor: pointer; color: var(--mist); min-height: 44p
   .arch { min-width: 760px; }
   .scorebar .sbline { display: block; margin: 4px 0 0; }
   .about-hero { grid-template-columns: minmax(0, 1fr); }
+  .khead, .krow { grid-template-columns: minmax(0, 1fr) 96px 44px; gap: 10px; }
+  .khead .axis { justify-content: flex-end; }
+  .khead .axis i:first-child { display: none; }
   .waffle { grid-template-columns: repeat(20, 1fr); gap: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {

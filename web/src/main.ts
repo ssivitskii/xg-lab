@@ -2,6 +2,7 @@ import "@fontsource-variable/golos-text";
 import "@fontsource-variable/doto";
 import "./styles.css";
 import { aboutView } from "./views/about";
+import { keepersView } from "./views/keepers";
 import { matchView } from "./views/match";
 import { shotView } from "./views/shot";
 
@@ -9,6 +10,7 @@ type View = (root: HTMLElement, args: string[]) => (() => void) | void;
 const ROUTES: Record<string, [View, string]> = {
   udar: [shotView, "Удар"],
   match: [matchView, "Матч"],
+  vratari: [keepersView, "Вратари"],
   model: [aboutView, "Модель"],
 };
 

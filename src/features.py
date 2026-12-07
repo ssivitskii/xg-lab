@@ -15,6 +15,8 @@ import pandas as pd
 DATA = Path(__file__).resolve().parent.parent / "data"
 GOAL_X, POST_LOW, POST_HIGH = 120.0, 36.0, 44.0
 GOAL_CENTER = (GOAL_X, (POST_LOW + POST_HIGH) / 2)
+CROSSBAR = 2.67  # высота ворот, ярды
+ON_TARGET = ("Goal", "Saved", "Saved to Post")
 
 
 def distance(x, y):
@@ -74,6 +76,19 @@ def freeze_frame_features(loc, frame):
     return feats
 
 
+def goal_mouth_point(loc, end):
+    """Куда в створе шёл удар: (y на линии ворот, высота).
+
+    У гола end_location лежит на линии ворот, а у сейва — там, где мяч взял вратарь. Поэтому горизонталь
+    продлевается по прямой до линии ворот, а высота берётся как записана: траектория по высоте не прямая.
+    Результат округляется до шага разметки 0,1 ярда: иначе продлённые сейвы отличались бы от голов
+    лишними знаками после запятой, и модель узнавала бы исход по ним.
+    """
+    (x0, y0), (x1, y1, z1) = loc, end
+    y = y1 if x1 - x0 < 1 else y0 + (y1 - y0) * (GOAL_X - x0) / (x1 - x0)
+    return round(min(max(y, POST_LOW - 1), POST_HIGH + 1), 1), min(max(z1, 0.0), CROSSBAR)
+
+
 def assist_type(key_pass):
     if key_pass is None:
         return "none"
@@ -106,7 +121,14 @@ def shot_row(s):
         # не признаки: цель и эталон StatsBomb
         "is_goal": int(sh["outcome"]["name"] == "Goal"),
         "statsbomb_xg": sh.get("statsbomb_xg"),
+        # для post-shot xG (src/psxg.py): удар в створ, точка в створе и вратарь соперника
+        "on_target": int(sh["outcome"]["name"] in ON_TARGET),
+        "end_y": float("nan"), "end_z": float("nan"),
+        "keeper": next((p["player"]["name"] for p in sh.get("freeze_frame") or []
+                        if not p["teammate"] and p["position"]["name"] == "Goalkeeper"), None),
     }
+    if row["on_target"]:
+        row["end_y"], row["end_z"] = goal_mouth_point((x, y), sh["end_location"])
     row.update(freeze_frame_features([x, y], sh.get("freeze_frame")))
     return row
 

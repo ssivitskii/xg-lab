@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from features import angle, distance, freeze_frame_features, in_triangle  # noqa: E402
+from features import angle, distance, freeze_frame_features, goal_mouth_point, in_triangle  # noqa: E402
 
 PENALTY_SPOT = (108, 40)
 
@@ -59,3 +59,12 @@ def test_freeze_frame_features():
 def test_no_frame_gives_missing_values():
     f = freeze_frame_features([108, 40], None)
     assert f["has_frame"] == 0 and math.isnan(f["n_def_in_cone"])
+
+
+def test_goal_mouth_point_extends_save_to_goal_line_on_markup_grid():
+    # гол записан на линии ворот: точка не меняется
+    assert goal_mouth_point((108, 40), (120, 43.2, 1.1)) == (43.2, 1.1)
+    # сейв в 2 ярдах от линии: 40 + 2.1 * 12 / 10 = 42.52 -> шаг разметки 0.1, как у голов, иначе исход виден по знакам
+    assert goal_mouth_point((108, 40), (118, 42.1, 0.5)) == (42.5, 0.5)
+    # далеко за штангой и выше перекладины -> обрезается до ярда за штангой и до перекладины
+    assert goal_mouth_point((100, 40), (110, 20, 3.0)) == (35.0, 2.67)
