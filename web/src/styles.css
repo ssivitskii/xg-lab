@@ -263,8 +263,8 @@ select:hover, .picker input:hover { border-color: var(--ink); }
 .mrow[aria-current="true"] small { color: rgba(255, 255, 255, 0.72); }
 .mrow .sc { font-variant-numeric: tabular-nums; font-weight: 600; }
 .mrow small { color: var(--muted); grid-column: 1 / -1; font-size: 12px; }
-.scorebar { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px 28px; align-items: center; text-align: center; padding-bottom: 20px; border-bottom: 1px solid var(--hair); }
-.scorebar .team { display: flex; align-items: center; font: 600 clamp(22px, 2.6vw, 32px)/1.15 var(--serif); letter-spacing: -0.01em; }
+.scorebar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 28px; align-items: center; text-align: center; padding-bottom: 20px; border-bottom: 1px solid var(--hair); }
+.scorebar .team { display: flex; align-items: center; hyphens: auto; overflow-wrap: break-word; font: 600 clamp(22px, 2.6vw, 32px)/1.15 var(--serif); letter-spacing: -0.01em; }
 .scorebar .team.h { justify-content: flex-end; text-align: right; }
 .scorebar .team.a { justify-content: flex-start; text-align: left; }
 .scorebar .team .swatch { flex: none; }
@@ -421,6 +421,9 @@ details.all-shots summary:hover { color: var(--model-ink); }
   .qtable th:first-child, .qtable td:first-child { position: sticky; left: 0; background: var(--paper); white-space: normal; min-width: 128px; box-shadow: 1px 0 0 var(--hair); }
   .scroll-x { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); padding-right: 24px; }
   .scorebar .sbline { display: block; margin: 4px 0 0; }
+  .scorebar { column-gap: 12px; }
+  .scorebar .team { font-size: 20px; gap: 6px; }
+  .scorebar .team .swatch { margin: 0; }
   .about-hero { grid-template-columns: minmax(0, 1fr); }
   .khead, .krow { grid-template-columns: minmax(0, 1fr) 96px 44px; gap: 10px; }
   .khead .axis { justify-content: flex-end; }

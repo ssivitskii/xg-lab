@@ -121,7 +121,8 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
   }
 
   function raceChart(m: Match, shots: Shot[]): HTMLElement {
-    const W = 460, H = 300, pad = { l: 34, r: 120, t: 12, b: 28 }; // узкий viewBox: подписи крупнее на экране
+    // узкий viewBox — подписи крупнее на экране; на телефоне ещё уже, чтобы текст не мельчал
+    const W = matchMedia("(max-width: 640px)").matches ? 360 : 460, H = 300, pad = { l: 34, r: 132, t: 12, b: 28 };
     const end = shots.some(sh => sh.p >= 3) ? 120 : 90;
     // компенсированное время прижимаем к концу тайма, чтобы ось шла по порядку ударов
     const at_ = (sh: Shot) => Math.min(sh.m + 0.5, [0, 45, 90, 105, 120][sh.p] ?? 120);
@@ -138,7 +139,7 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
       s("line", { x1: pad.l, x2: W - pad.r, y1: Y(v), y2: Y(v), stroke: "var(--hair)" }, svg);
       s("text", { x: pad.l - 8, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = fmt(v, 1);
     }
-    for (let mm = 0; mm <= end; mm += 15) s("text", { x: X(mm), y: H - 8, "text-anchor": "middle" }, svg).textContent = String(mm);
+    for (let mm = 0; mm <= end; mm += W < 400 && end > 90 ? 30 : 15) s("text", { x: X(mm), y: H - 8, "text-anchor": "middle" }, svg).textContent = String(mm);
     const labels: { y: number; side: number }[] = [];
     series.forEach((pts, side) => {
       let d = `M ${X(0)} ${Y(0)}`;
@@ -148,12 +149,24 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
       for (const p of pts.filter(p => p.goal)) s("circle", { cx: X(p.m), cy: Y(p.v), r: 5, fill: TEAM[side], stroke: "var(--paper)", "stroke-width": 2 }, svg);
       labels.push({ y: Y(pts.at(-1)!.v), side });
     });
-    // подписи у концов линий, разведённые по вертикали
+    // подписи у концов линий, разведённые по вертикали; длинное название переносится, иначе вылезает за край
+    // в поле подписи помещается ~14 знаков: перенос по пробелу или после дефиса, иначе xG — второй строкой
+    const rows = (side: number) => {
+      const name = side ? m.away : m.home, xg = fmt(m.xg[side]);
+      if (name.length + xg.length < 14) return [`${name} ${xg}`];
+      const cut = Math.max(name.lastIndexOf(" "), name.lastIndexOf("-") + 1);
+      const head = name.slice(0, cut).trim(), tail = `${name.slice(cut).trim()} ${xg}`;
+      return cut > 0 && tail.length <= 14 ? [head, tail] : [name, xg];
+    };
     labels.sort((a, b) => a.y - b.y);
-    if (labels[1].y - labels[0].y < 18) { const mid = (labels[0].y + labels[1].y) / 2; labels[0].y = mid - 9; labels[1].y = mid + 9; }
+    const gap = 9 * (rows(labels[0].side).length + rows(labels[1].side).length);
+    if (labels[1].y - labels[0].y < gap) { const mid = (labels[0].y + labels[1].y) / 2; labels[0].y = mid - gap / 2; labels[1].y = mid + gap / 2; }
+    // верхняя подпись в две строки не должна уходить выше графика
+    labels[0].y = Math.max(labels[0].y, 11 + (rows(labels[0].side).length - 1) * 8);
+    labels[1].y = Math.max(labels[1].y, labels[0].y + gap);
     for (const { y, side } of labels) {
-      const t = s("text", { class: "lbl", x: W - pad.r + 10, y: y + 4 }, svg);
-      t.textContent = `${side ? m.away : m.home} ${fmt(m.xg[side])}`;
+      const lines = rows(side), t = s("text", { class: "lbl", x: W - pad.r + 10, y: y + 4 - (lines.length - 1) * 8 }, svg);
+      lines.forEach((line, i) => { s("tspan", { x: W - pad.r + 10, dy: i ? 16 : 0 }, t).textContent = line; });
     }
     // подсказка с перекрестием
     const cross = s("line", { y1: pad.t, y2: H - pad.b, stroke: "var(--muted)", "stroke-dasharray": "3 3", opacity: 0 }, svg);
