@@ -19,10 +19,11 @@ const DEFAULT: Preset = {
   cat: { body_part: "Right Foot", technique: "Normal", assist_type: "pass", pass_height: "Ground Pass", shot_type: "Open Play", play_pattern: "Regular Play" },
   flags: { under_pressure: 0, first_time: 1, one_on_one: 0, open_goal: 0, follows_dribble: 0, aerial_won: 0 },
 };
-const MIN_X = 78; // видно 42 ярда от линии ворот, игроки дальше рисуются у края
-// карта опасности: клетки 2×2 ярда, центры x = 119…79, y = 1…79; цвет от газона к оранжевому до xG 0,4,
+const MIN_X = 84; // видно 36 ярдов от линии ворот (дальше бьют 1,4% ударов), игроки дальше рисуются у края
+const DEPTH = 120 - MIN_X;
+// карта опасности: клетки 2×2 ярда, центры x = 119…85, y = 1…79; цвет от газона к оранжевому до xG 0,4,
 // корень растягивает малые значения: большая часть поля — xG меньше 0,1
-const HEAT_COLS = 40, HEAT_ROWS = 21, HEAT_MAX = 0.4;
+const HEAT_COLS = 40, HEAT_ROWS = DEPTH / 2, HEAT_MAX = 0.4;
 const HEAT_LOW = [241, 246, 238], HEAT_HIGH = [232, 113, 10];
 const heatColor = (v: number) => {
   const t = Math.min(1, v / HEAT_MAX) ** 0.5;
@@ -82,7 +83,7 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     <div class="shot-layout">
       <div class="field">
         <figure>
-          <svg class="pitch" viewBox="-3 -4.5 86 48" role="application"
+          <svg class="pitch" viewBox="-3 -4.5 86 ${DEPTH + 6}" role="application"
             aria-label="Половина поля, ворота сверху. Перетащите игрока или выберите его клавишей Tab и двигайте стрелками; Delete убирает игрока."></svg>
           <figcaption class="legend">
             <span><i style="background:var(--model)"></i>бьющий</span>
@@ -143,17 +144,17 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
 
   // ---------- поле ----------
   const lines = s("g", {}, svg);
-  for (let i = 0; i < 7; i++) s("rect", { x: 0, y: i * 6, width: 80, height: 6, fill: i % 2 ? "var(--field)" : "var(--field-2)" }, lines);
+  for (let i = 0; i < DEPTH / 6; i++) s("rect", { x: 0, y: i * 6, width: 80, height: 6, fill: i % 2 ? "var(--field)" : "var(--field-2)" }, lines);
   const L = { fill: "none", stroke: "var(--field-line)", "stroke-width": 0.3 };
-  s("path", { d: "M 0 42 V 0 H 80 V 42", ...L }, lines);
+  s("path", { d: `M 0 ${DEPTH} V 0 H 80 V ${DEPTH}`, ...L }, lines);
   s("rect", { x: 18, y: 0, width: 44, height: 18, ...L }, lines);
   s("rect", { x: 30, y: 0, width: 20, height: 6, ...L }, lines);
   s("path", { d: "M 32.7 18 A 10 10 0 0 0 47.3 18", ...L }, lines);
   s("circle", { cx: 40, cy: 12, r: 0.35, fill: "var(--field-line)" }, lines);
   const net = s("rect", { x: 36, y: -2.4, width: 8, height: 2.4, fill: "#fff", stroke: "var(--ink)", "stroke-width": 0.45 }, lines);
-  const heat = s("image", { class: "heat", x: 0, y: 0, width: 80, height: 42, preserveAspectRatio: "none",
+  const heat = s("image", { class: "heat", x: 0, y: 0, width: 80, height: DEPTH, preserveAspectRatio: "none",
     "aria-hidden": "true" });
-  lines.insertBefore(heat, lines.children[7]); // над полосами газона, под разметкой
+  lines.insertBefore(heat, lines.children[DEPTH / 6]); // над полосами газона, под разметкой
   const cone = s("polygon", { fill: "var(--model)", opacity: 0.12 }, svg);
   const layer = s("g", {}, svg);
   const ball = s("circle", { r: 0.8, fill: "#fff", stroke: "var(--ink)", "stroke-width": 0.3, opacity: 0 }, svg);
@@ -239,6 +240,7 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     const [sx, sy] = toSvg(Math.max(scene.shooter[0], MIN_X), scene.shooter[1]);
     cone.setAttribute("points", `${sx},${sy} ${POST_LOW},0 ${POST_HIGH},0`);
     layer.replaceChildren();
+    const leaders = s("g", { "aria-hidden": "true" }, layer); // выносные линии — под фишками
     const k = Math.max(1, 7 / (svg.clientWidth / 86 || 7)); // на узком экране фишки и подписи крупнее
     svg.style.setProperty("--fs", `${2.1 * k}px`);
     base = attentionXg(model, scene);
@@ -247,16 +249,17 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
       .sort((u, w) => w[0] - u[0]).slice(0, 4).map(([, i]) => i));
     // занятые места на рисунке: фишки и подписи, чтобы подписи не ложились на них и на ворота
     type Box = [number, number, number, number]; // x0, y0, x1, y1
-    const taken: Box[] = [[POST_LOW - 1, -3, POST_HIGH + 1, 0.6]];
+    // у каждой занятой рамки вес: накрыть фишку можно (у текста белая обводка), подпись — почти никогда, край — никогда
+    const taken: [Box, number][] = [[[POST_LOW - 1, -3, POST_HIGH + 1, 0.6], 2]];
     const discs = scene.players.map(p => toSvg(Math.max(p.x, MIN_X), p.y));
-    discs.forEach(([cx, cy]) => taken.push([cx - 1.6 * k, cy - 1.6 * k, cx + 1.6 * k, cy + 1.6 * k]));
-    taken.push([sx - 2 * k, sy - 2 * k, sx + 2 * k, sy + 2 * k]);
-    const hits = (b: Box) => taken.filter(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]).length
-      + (b[0] < 0 || b[2] > 80 || b[1] < -4.5 ? 1 : 0);
+    discs.forEach(([cx, cy]) => taken.push([[cx - 1.6 * k, cy - 1.6 * k, cx + 1.6 * k, cy + 1.6 * k], 2]));
+    taken.push([[sx - 2 * k, sy - 2 * k, sx + 2 * k, sy + 2 * k], 3]);
+    const hits = (b: Box) => taken.reduce((n, [t, wt]) => n + (b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1] ? wt : 0), 0)
+      + (b[0] < 0 || b[2] > 80 || b[1] < -4.5 || b[3] > DEPTH + 1.5 ? 50 : 0);
     /** Лучшее из мест-кандидатов: [x, y базовой линии, привязка, рамка]. */
     const place = (cands: [number, number, string, Box][]) => {
       const best = cands.reduce((a, c) => (hits(c[3]) < hits(a[3]) ? c : a));
-      taken.push(best[3]);
+      taken.push([best[3], 20]);
       return best;
     };
     scene.players.forEach((p, i) => {
@@ -271,23 +274,7 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
         stroke: "#fff", "stroke-width": 0.4,
       }, g);
     });
-    // подписи вклада — после всех фишек: над игроком, а если там ворота или другая фишка — под ним или сбоку
-    scene.players.forEach((_, i) => {
-      if (!top.has(i)) return;
-      const [cx, cy] = discs[i], w = 3.2 * k, f = 2.1 * k;
-      const [x, y, anchor] = place([
-        [cx, cy - 2.1 * k, "middle", [cx - w, cy - 2.1 * k - f, cx + w, cy - 2.1 * k]],
-        [cx, cy + 2.1 * k + f * 0.75, "middle", [cx - w, cy + 2.1 * k, cx + w, cy + 2.1 * k + f]],
-        [cx + 1.9 * k, cy + f * 0.35, "start", [cx + 1.9 * k, cy - f * 0.6, cx + 1.9 * k + 2 * w, cy + f * 0.4]],
-        [cx - 1.9 * k, cy + f * 0.35, "end", [cx - 1.9 * k - 2 * w, cy - f * 0.6, cx - 1.9 * k, cy + f * 0.4]],
-      ]);
-      s("text", { x, y, "text-anchor": anchor, fill: infl[i] > 0 ? "var(--red)" : "var(--blue)", "aria-hidden": "true" }, layer)
-        .textContent = fmtDelta(infl[i]);
-    });
-    const g = s("g", { class: `p${selected === "s" ? " sel" : ""}`, tabindex: 0, "data-i": "s", role: "button", "aria-label": "бьющий" }, layer);
-    s("circle", { cx: sx, cy: sy, r: 3.4 * k, fill: "transparent" }, g);
-    s("circle", { class: "disc", cx: sx, cy: sy, r: 1.7 * k, fill: "var(--model)", stroke: "#fff", "stroke-width": 0.45 }, g);
-    // подпись на рисунке: xG у самого бьющего, там, где она ничего не закрывает
+    // подпись на рисунке: xG у самого бьющего, там, где она ничего не закрывает; ставится первой — главная
     const nw = 10.5 * k, nf = 2.7 * k;
     const sides: [number, number, string, Box][] = [
       [sx + 2.6 * k, sy + 0.9 * k, "start", [sx + 2.6 * k, sy - nf * 0.6, sx + 2.6 * k + nw, sy + nf * 0.4]],
@@ -299,6 +286,53 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
       [sx, sy + 2.6 * k + nf * 0.75, "middle", [sx - nw / 2, sy + 2.6 * k, sx + nw / 2, sy + 2.6 * k + nf]],
       [sx, sy - 2.6 * k, "middle", [sx - nw / 2, sy - 2.6 * k - nf, sx + nw / 2, sy - 2.6 * k]],
     ]);
+    // подписи вклада — после всех фишек: над игроком, а если там ворота или другая фишка — под ним или сбоку;
+    // если рядом всё занято — дальше от фишки, с выносной линией
+    const spots = (cx: number, cy: number, d: number, side: number, w: number, f: number): [number, number, string, Box][] => [
+      [cx, cy - d, "middle", [cx - w, cy - d - f, cx + w, cy - d]],
+      [cx, cy + d + f * 0.75, "middle", [cx - w, cy + d, cx + w, cy + d + f]],
+      [cx + side, cy + f * 0.35, "start", [cx + side, cy - f * 0.6, cx + side + 2 * w, cy + f * 0.4]],
+      [cx - side, cy + f * 0.35, "end", [cx - side - 2 * w, cy - f * 0.6, cx - side, cy + f * 0.4]],
+    ];
+    const near = (px: number, py: number, b: Box): [number, number] => [Math.min(Math.max(px, b[0]), b[2]), Math.min(Math.max(py, b[1]), b[3])];
+    const dist = (px: number, py: number, b: Box) => { const [ex, ey] = near(px, py, b); return Math.hypot(px - ex, py - ey); };
+    const toSeg = (px: number, py: number, x1: number, y1: number, x2: number, y2: number) => {
+      const dx = x2 - x1, dy = y2 - y1, t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(px - x1 - t * dx, py - y1 - t * dy);
+    };
+    const others = [...discs, [sx, sy]];
+    scene.players.forEach((_, i) => {
+      if (!top.has(i)) return;
+      const [cx, cy] = discs[i], w = 3.2 * k, f = 2.1 * k;
+      const diag = (d: number): [number, number, string, Box][] => [-1, 1].flatMap(sx_ => [-1, 1].map(sy_ => {
+        const x0 = cx + sx_ * d, y0 = cy + sy_ * d, b: Box = sx_ > 0 ? [x0, y0 - f * 0.6, x0 + 2 * w, y0 + f * 0.4] : [x0 - 2 * w, y0 - f * 0.6, x0, y0 + f * 0.4];
+        return [x0, y0 + f * 0.35, sx_ > 0 ? "start" : "end", b];
+      }));
+      const far = [...spots(cx, cy, 4.6 * k, 4.4 * k, w, f), ...diag(4 * k), ...spots(cx, cy, 7.5 * k, 7.5 * k, w, f), ...diag(6.5 * k)];
+      // кроме наложений: подпись без линии не должна быть ближе к чужой фишке, чем к своей, подпись с линией —
+      // вплотную к чужой фишке, а сама линия — идти через фишки; эти штрафы меньше, чем за наложение и выход за край
+      const cost = ([, , , b]: [number, number, string, Box], leader: boolean) => {
+        const own = leader ? 2.5 * k : dist(cx, cy, b) + 0.5 * k, [ex, ey] = near(cx, cy, b);
+        const rest = others.filter((_, j) => j !== i);
+        return hits(b) + (rest.some(([ox, oy]) => dist(ox, oy, b) < own) ? 3 : 0)
+          + (leader && rest.some(([ox, oy]) => toSeg(ox, oy, cx, cy, ex, ey) < 1.4 * k) ? 2 : 0);
+      };
+      const scored = [...spots(cx, cy, 2.1 * k, 1.9 * k, w, f).map(c => ({ c, n: cost(c, false) })), ...far.map(c => ({ c, n: cost(c, true) }))];
+      const best = scored.reduce((a, c) => (c.n < a.n ? c : a)).c;
+      taken.push([best[3], 20]);
+      const [x, y, anchor, b] = best;
+      if (far.includes(best)) {
+        const [ex, ey] = near(cx, cy, b);
+        const len = Math.hypot(ex - cx, ey - cy), r = 1.6 * k;
+        s("line", { x1: cx + (ex - cx) / len * r, y1: cy + (ey - cy) / len * r, x2: ex, y2: ey,
+          stroke: "var(--muted)", "stroke-width": 0.35 }, leaders);
+      }
+      s("text", { x, y, "text-anchor": anchor, fill: infl[i] > 0 ? "var(--red)" : "var(--blue)", "aria-hidden": "true" }, layer)
+        .textContent = fmtDelta(infl[i]);
+    });
+    const g = s("g", { class: `p${selected === "s" ? " sel" : ""}`, tabindex: 0, "data-i": "s", role: "button", "aria-label": "бьющий" }, layer);
+    s("circle", { cx: sx, cy: sy, r: 3.4 * k, fill: "transparent" }, g);
+    s("circle", { class: "disc", cx: sx, cy: sy, r: 1.7 * k, fill: "var(--model)", stroke: "#fff", "stroke-width": 0.45 }, g);
     s("text", { class: "xgnote", x: nx, y: ny, "text-anchor": na, "aria-hidden": "true" }, layer).textContent = `xG ${fmt(base)}`;
     readout();
   }
