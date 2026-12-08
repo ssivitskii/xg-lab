@@ -82,7 +82,7 @@ test("Модель: таблица качества и схема сети", asy
   const errors = collectErrors(page);
   await page.goto("#/model");
   await expect(page.locator(".qtable tbody tr")).toHaveCount(4);
-  await expect(page.locator("svg.arch")).toBeVisible();
+  await expect(page.locator("svg.arch").filter({ visible: true })).toHaveCount(1); // широкая или узкая — по ширине экрана
   await noHorizontalScroll(page);
   expect(errors).toEqual([]);
 });

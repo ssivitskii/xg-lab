@@ -315,6 +315,7 @@ details.all-shots summary:hover { color: var(--model-ink); }
 .stat-line div { font-size: 14px; color: var(--muted); }
 .stat-line .digits { font-size: 56px; display: block; margin-bottom: 6px; color: var(--ink); }
 .arch { width: 100%; height: auto; display: block; margin-top: 8px; }
+.arch.tall { display: none; max-width: 420px; margin-inline: auto; }
 .arch text { font: 14px var(--sans); fill: var(--ink); }
 .arch .sub { fill: var(--muted); font-size: 12px; }
 .qtable { border-collapse: collapse; width: 100%; font-size: 15px; margin-top: 12px; }
@@ -413,7 +414,8 @@ details.all-shots summary:hover { color: var(--model-ink); }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .meter { grid-template-columns: 116px 1fr 40px; }
   .scores { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 16px; height: auto; grid-auto-rows: 150px; }
-  .arch { min-width: 760px; }
+  .arch.wide { display: none; }
+  .arch.tall { display: block; }
   .qtable { font-size: 14px; }
   .qtable th, .qtable td { white-space: nowrap; padding: 8px 10px; }
   .qtable th:first-child, .qtable td:first-child { position: sticky; left: 0; background: var(--paper); white-space: normal; min-width: 128px; box-shadow: 1px 0 0 var(--hair); }

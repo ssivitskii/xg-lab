@@ -8,27 +8,42 @@ const QUALITY: [string, string, string, string, string, string][] = [
   ["ref", "xG StatsBomb, коммерческая модель", "0,246", "0,801", "0,253", "0,793"],
 ];
 
-function architecture(): SVGSVGElement {
-  const svg = s("svg", { class: "arch", viewBox: "0 0 940 300", role: "img",
+/** Схема сети: широкая — слева направо, узкая (для телефона) — сверху вниз. */
+function architecture(tall: boolean): SVGSVGElement {
+  const svg = s("svg", { class: `arch ${tall ? "tall" : "wide"}`, viewBox: tall ? "0 0 360 572" : "0 0 940 300", role: "img",
     "aria-label": "Схема сети: признаки удара и 22 игрока, самовнимание между игроками, пулинг с запросом от удара, вероятность гола" });
   const defs = s("defs", {}, svg);
-  const marker = s("marker", { id: "arrow", viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 8, markerHeight: 8, orient: "auto" }, defs);
+  const marker = s("marker", { id: `arrow-${tall ? "tall" : "wide"}`, viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 8, markerHeight: 8, orient: "auto" }, defs);
   s("path", { d: "M0 0 L8 4 L0 8 z", fill: "var(--muted)" }, marker);
   const box = (x: number, y: number, w: number, hgt: number, title: string, sub: string, accent = false) => {
     s("rect", { x, y, width: w, height: hgt, rx: 6, fill: accent ? "rgba(232,113,10,.08)" : "var(--paper-2)", stroke: accent ? "var(--model)" : "var(--hair-2)" }, svg);
     s("text", { x: x + 14, y: y + 26 }, svg).textContent = title;
     sub.split("\n").forEach((line, i) => { s("text", { class: "sub", x: x + 14, y: y + 46 + i * 17 }, svg).textContent = line; });
   };
-  const arrow = (d: string) => s("path", { d, fill: "none", stroke: "var(--muted)", "stroke-width": 1.5, "marker-end": "url(#arrow)" }, svg);
-  box(0, 20, 200, 104, "Удар", "расстояние и угол,\nчасть тела, передача,\nфаза атаки, флаги");
-  box(0, 170, 200, 110, "До 22 игроков", "смещение от бьющего\nи от ворот, свой или\nчужой, вратарь, в створе");
-  box(250, 170, 190, 110, "Игроки смотрят\nдруг на друга", "\nслой self-attention:\nкто кого перекрывает");
-  box(490, 95, 200, 110, "Удар выбирает,\nна кого смотреть", "\nattention-пулинг\nс запросом от удара");
-  box(740, 95, 200, 110, "xG", "вероятность гола,\nсреднее трёх сетей\nс калибровкой", true);
-  arrow("M 200 72 H 470 Q 482 72 482 110 V 120 H 488");
-  arrow("M 200 225 H 248");
-  arrow("M 440 225 H 462 Q 474 225 474 190 V 180 H 488");
-  arrow("M 690 150 H 738");
+  const arrow = (d: string) => s("path", { d, fill: "none", stroke: "var(--muted)", "stroke-width": 1.5, "marker-end": `url(#arrow-${tall ? "tall" : "wide"})` }, svg);
+  const SHOT = "расстояние и угол,\nчасть тела, передача,\nфаза атаки, флаги";
+  const PLAYERS = "смещение от бьющего\nи от ворот, свой или\nчужой, вратарь, в створе";
+  if (tall) {
+    box(0, 0, 172, 110, "Удар", SHOT);
+    box(188, 0, 172, 110, "До 22 игроков", PLAYERS);
+    box(188, 150, 172, 110, "Игроки смотрят\nдруг на друга", "\nслой self-attention:\nкто кого перекрывает");
+    box(70, 306, 220, 110, "Удар выбирает,\nна кого смотреть", "\nattention-пулинг\nс запросом от удара");
+    box(70, 462, 220, 110, "xG", "вероятность гола,\nсреднее трёх сетей\nс калибровкой", true);
+    arrow("M 86 110 V 304");
+    arrow("M 274 110 V 148");
+    arrow("M 274 260 V 304");
+    arrow("M 180 416 V 460");
+  } else {
+    box(0, 20, 200, 104, "Удар", SHOT);
+    box(0, 170, 200, 110, "До 22 игроков", PLAYERS);
+    box(250, 170, 190, 110, "Игроки смотрят\nдруг на друга", "\nслой self-attention:\nкто кого перекрывает");
+    box(490, 95, 200, 110, "Удар выбирает,\nна кого смотреть", "\nattention-пулинг\nс запросом от удара");
+    box(740, 95, 200, 110, "xG", "вероятность гола,\nсреднее трёх сетей\nс калибровкой", true);
+    arrow("M 200 72 H 470 Q 482 72 482 110 V 120 H 488");
+    arrow("M 200 225 H 248");
+    arrow("M 440 225 H 462 Q 474 225 474 190 V 180 H 488");
+    arrow("M 690 150 H 738");
+  }
   // многострочные заголовки: второй ряд текста
   svg.querySelectorAll("text").forEach(t => {
     if (!t.textContent?.includes("\n")) return;
@@ -54,7 +69,7 @@ export function aboutView(root: HTMLElement): void {
     h("section", {},
       h("h2", { text: "Устройство" }),
       h("p", { class: "muted", text: "Каждый игрок — отдельный токен, как слово в предложении. Пустой обучаемый токен позволяет оценить и удар без расстановки." }),
-      h("figure", { class: "chart-figure" }, h("div", { class: "scroll-x" }, architecture() as unknown as Node),
+      h("figure", { class: "chart-figure" }, architecture(false) as unknown as Node, architecture(true) as unknown as Node,
         h("figcaption", { text: "Схема сети: от признаков удара и расстановки игроков к вероятности гола." }))),
     h("section", {},
       h("h2", { text: "Точность на турнирах, которых модель не видела" }),
