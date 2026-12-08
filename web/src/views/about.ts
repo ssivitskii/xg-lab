@@ -13,13 +13,13 @@ function architecture(): SVGSVGElement {
     "aria-label": "Схема сети: признаки удара и 22 игрока, самовнимание между игроками, пулинг с запросом от удара, вероятность гола" });
   const defs = s("defs", {}, svg);
   const marker = s("marker", { id: "arrow", viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 8, markerHeight: 8, orient: "auto" }, defs);
-  s("path", { d: "M0 0 L8 4 L0 8 z", fill: "var(--mist)" }, marker);
+  s("path", { d: "M0 0 L8 4 L0 8 z", fill: "var(--muted)" }, marker);
   const box = (x: number, y: number, w: number, hgt: number, title: string, sub: string, accent = false) => {
-    s("rect", { x, y, width: w, height: hgt, rx: 6, fill: accent ? "rgba(255,181,71,.1)" : "var(--night-2)", stroke: accent ? "var(--lamp)" : "var(--line)" }, svg);
+    s("rect", { x, y, width: w, height: hgt, rx: 6, fill: accent ? "rgba(232,113,10,.08)" : "var(--paper-2)", stroke: accent ? "var(--model)" : "var(--hair-2)" }, svg);
     s("text", { x: x + 14, y: y + 26 }, svg).textContent = title;
     sub.split("\n").forEach((line, i) => { s("text", { class: "sub", x: x + 14, y: y + 46 + i * 17 }, svg).textContent = line; });
   };
-  const arrow = (d: string) => s("path", { d, fill: "none", stroke: "var(--mist)", "stroke-width": 1.5, "marker-end": "url(#arrow)" }, svg);
+  const arrow = (d: string) => s("path", { d, fill: "none", stroke: "var(--muted)", "stroke-width": 1.5, "marker-end": "url(#arrow)" }, svg);
   box(0, 20, 200, 104, "Удар", "расстояние и угол,\nчасть тела, передача,\nфаза атаки, флаги");
   box(0, 170, 200, 110, "До 22 игроков", "смещение от бьющего\nи от ворот, свой или\nчужой, вратарь, в створе");
   box(250, 170, 190, 110, "Игроки смотрят\nдруг на друга", "\nслой self-attention:\nкто кого перекрывает");
@@ -54,7 +54,8 @@ export function aboutView(root: HTMLElement): void {
     h("section", {},
       h("h2", { text: "Устройство" }),
       h("p", { class: "muted", text: "Каждый игрок — отдельный токен, как слово в предложении. Пустой обучаемый токен позволяет оценить и удар без расстановки." }),
-      h("div", { class: "scroll-x" }, architecture() as unknown as Node)),
+      h("figure", { class: "chart-figure" }, h("div", { class: "scroll-x" }, architecture() as unknown as Node),
+        h("figcaption", { text: "Схема сети: от признаков удара и расстановки игроков к вероятности гола." }))),
     h("section", {},
       h("h2", { text: "Точность на турнирах, которых модель не видела" }),
       h("p", { class: "muted", text: "Обучение — АПЛ, Ла Лига, Серия А и Лига 1 сезона 2015/16. Проверка — Евро-2020 и 2024, ЧМ-2022, Кубок африканских наций 2023, Копа Америка 2024 (5871 удар), женские ЧМ-2023 и Евро-2025 (2470 ударов). Меньше log loss и больше ROC-AUC — лучше." }),

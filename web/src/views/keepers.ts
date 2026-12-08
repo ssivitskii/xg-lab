@@ -18,8 +18,8 @@ const VERDICT = {
 };
 // навык или удача: короткие подписи и цвета линий; xG за удар — проверка метода, поэтому пунктиром
 const SKILL_LOOK: Record<string, [string, string, string?]> = {
-  keeper: ["вратарь", "var(--lamp)"], finishing: ["голы − xG", "var(--away)"],
-  execution: ["PSxG − xG", "var(--chalk)"], selection: ["xG за удар", "var(--mist)", "5 4"],
+  keeper: ["вратарь", "var(--model)"], finishing: ["голы − xG", "var(--blue)"],
+  execution: ["PSxG − xG", "var(--ink)"], selection: ["xG за удар", "var(--grey)", "5 4"],
 };
 const share = (m: SkillMetric, n: number, tau2 = m.tau2) => (tau2 > 0 ? n * tau2 / (n * tau2 + m.noise) : 0);
 const halfAt = (m: SkillMetric, tau2: number) => (tau2 > 0 ? m.noise / tau2 : Infinity); // ударов до доли навыка 1/2
@@ -48,10 +48,10 @@ function skillSection(skill: Skill, tip: ReturnType<typeof tooltip>): HTMLElemen
   const svg = s("svg", { class: "chart skill", viewBox: `0 0 ${W} ${H}`, role: "img",
     "aria-label": `Доля навыка в рейтинге в зависимости от числа ударов. На сезоне: ${skill.metrics.map(m => `${SKILL_LOOK[m.key][0]} ${pct(share(m, seasonOf(m)))}`).join(", ")}` });
   const [s0, s1] = [skill.season.shooter, skill.season.keeper].sort((a, b) => a - b);
-  s("rect", { x: X(s0) - 2, y: pad.t, width: X(s1) - X(s0) + 4, height: H - pad.t - pad.b, fill: "var(--line)" }, svg);
+  s("rect", { x: X(s0) - 2, y: pad.t, width: X(s1) - X(s0) + 4, height: H - pad.t - pad.b, fill: "var(--paper-2)" }, svg);
   s("text", { x: X(s1) + 6, y: Y(0.6) }, svg).textContent = "один сезон";
   for (const r of [0, 0.25, 0.5, 0.75, 1]) {
-    s("path", { d: `M ${pad.l} ${Y(r)} H ${W - pad.r}`, stroke: "var(--line)", "stroke-width": r === 0.5 ? 1.2 : 0.8 }, svg);
+    s("path", { d: `M ${pad.l} ${Y(r)} H ${W - pad.r}`, stroke: "var(--hair)", "stroke-width": r === 0.5 ? 1.2 : 0.8 }, svg);
     s("text", { x: pad.l - 8, y: Y(r) + 4, "text-anchor": "end" }, svg).textContent = pct(r);
   }
   for (const n of [10, 30, 100, 300, 1000, 3000]) s("text", { x: X(n), y: H - pad.b + 18, "text-anchor": "middle" }, svg).textContent = n.toLocaleString("ru-RU");
@@ -61,9 +61,9 @@ function skillSection(skill: Skill, tip: ReturnType<typeof tooltip>): HTMLElemen
     const [label, color, dash] = SKILL_LOOK[m.key];
     s("path", { d: grid.map((n, i) => `${i ? "L" : "M"} ${X(n).toFixed(1)} ${Y(share(m, n)).toFixed(1)}`).join(" "), fill: "none",
       stroke: color, "stroke-width": 2, "stroke-dasharray": dash ?? "none", "stroke-linejoin": "round" }, svg);
-    s("text", { class: "lbl", x: W - pad.r + 6, y: Y(share(m, N1)) + 4, style: `fill:${color}` }, svg).textContent = label;
+    s("text", { class: "lbl", x: W - pad.r + 6, y: Y(share(m, N1)) + 4 }, svg).textContent = label; // текст — чернилами, цвет несёт линия
   }
-  const cross = s("line", { y1: pad.t, y2: H - pad.b, stroke: "var(--mist)", "stroke-width": 1, opacity: 0 }, svg);
+  const cross = s("line", { y1: pad.t, y2: H - pad.b, stroke: "var(--muted)", "stroke-width": 1, opacity: 0 }, svg);
   const hit = s("rect", { x: pad.l, y: pad.t, width: W - pad.l - pad.r, height: H - pad.t - pad.b, fill: "transparent" }, svg);
   hit.addEventListener("pointermove", e => {
     const box = svg.getBoundingClientRect(), x = (e.clientX - box.left) / box.width * W;
@@ -87,7 +87,8 @@ function skillSection(skill: Skill, tip: ReturnType<typeof tooltip>): HTMLElemen
   return h("section", { class: "about skill-block" },
     h("h2", { text: "Навык или удача" }),
     h("p", { class: "muted", text: "Матчи каждого игрока лиг 2015/16 делим на две случайные половины. Если рейтинг измеряет умение, то кто хорош в одной половине, хорош и в другой. Случай в разных матчах независим, поэтому сходство половин показывает долю навыка, а по ней видно, сколько ударов нужно, чтобы рейтингу верить." }),
-    legend, svg as unknown as Node,
+    h("figure", { class: "chart-figure" }, legend, svg as unknown as Node,
+      h("figcaption", { text: "Доля навыка в рейтинге в зависимости от числа ударов." })),
     h("p", { text: `Основной вратарь видит за сезон около ${skill.season.keeper} ударов в створ, и его рейтинг на ${pct(share(k, skill.season.keeper))} навык, а на остальное — случай. Половиной навыка рейтинг станет примерно к ${shown(halfAt(k, k.tau2))} ударам, то есть примерно за ${Math.round(halfAt(k, k.tau2) / skill.season.keeper)} ${plural(Math.round(halfAt(k, k.tau2) / skill.season.keeper), "сезон", "сезона", "сезонов")}, а то, что навыка нет вовсе, один сезон не исключает. Поэтому вратари выше полосы — скорее удачный сезон, чем доказанный класс.` }),
     h("p", { text: `У бьющих то же: голы минус xG за сезон — около ${pct(share(f, skill.season.shooter))} навыка даже у самых бьющих игроков. Устойчивее исполнение — PSxG минус xG, то есть насколько удачно игрок направляет мяч: ${pct(share(x, skill.season.shooter))}. Проверка метода — xG за удар, из каких позиций игрок бьёт: это видно уже по ${shown(halfAt(sel, sel.tau2))} ударам.` }),
     h("div", { class: "scroll-x" }, table),
@@ -179,15 +180,15 @@ export function keepersView(root: HTMLElement, args: string[]): () => void {
       // ярды ×10: штанги в 360 и 440, земля на уровне 30, перекладина на высоте 2,67 ярда
       const svg = s("svg", { class: "chart goal", viewBox: "344 -6 112 40", role: "img",
         "aria-label": `Удары в створ против ${k.name}: ${k.shots}, голов ${k.goals}` });
-      for (let x = 364; x < 440; x += 8) s("path", { d: `M ${x} 3.3 V 30`, stroke: "var(--line)", "stroke-width": 0.3 }, svg);
-      for (let y = 7; y < 30; y += 6) s("path", { d: `M 360 ${y} H 440`, stroke: "var(--line)", "stroke-width": 0.3 }, svg);
-      s("path", { d: "M 344 30 H 456", stroke: "var(--mist)", "stroke-width": 0.4 }, svg);
-      s("path", { d: "M 360 30 V 3.3 H 440 V 30", fill: "none", stroke: "var(--chalk)", "stroke-width": 1.2, "stroke-linejoin": "round" }, svg);
+      for (let x = 364; x < 440; x += 8) s("path", { d: `M ${x} 3.3 V 30`, stroke: "var(--hair)", "stroke-width": 0.3 }, svg);
+      for (let y = 7; y < 30; y += 6) s("path", { d: `M 360 ${y} H 440`, stroke: "var(--hair)", "stroke-width": 0.3 }, svg);
+      s("path", { d: "M 344 30 H 456", stroke: "var(--grey)", "stroke-width": 0.4 }, svg);
+      s("path", { d: "M 360 30 V 3.3 H 440 V 30", fill: "none", stroke: "var(--ink)", "stroke-width": 1.2, "stroke-linejoin": "round" }, svg);
       const order = [...k.s].sort((a, b) => b[2] - a[2]); // крупные снизу
       for (const [y, z, p, g] of order) {
         const cx = y * 10, cy = 30 - z * 10, r = 0.5 + 1.7 * Math.sqrt(p);
         const c = s("circle", {
-          cx, cy, r, fill: g ? "var(--lamp)" : "transparent", stroke: g ? "var(--night)" : "var(--chalk)",
+          cx, cy, r, fill: g ? "var(--model)" : "transparent", stroke: g ? "var(--paper)" : "var(--ink)",
           "stroke-width": g ? 0.3 : 0.35, "stroke-opacity": g ? 1 : 0.75,
         }, svg);
         c.addEventListener("pointerenter", e => tip.show([h("b", { text: g ? "Гол" : "Сейв" }), h("br"), `PSxG ${fmt(p)}`], e.clientX, e.clientY));

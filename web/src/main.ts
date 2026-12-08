@@ -1,5 +1,5 @@
 import "@fontsource-variable/golos-text";
-import "@fontsource-variable/doto";
+import "@fontsource-variable/source-serif-4/opsz.css";
 import "./styles.css";
 import { aboutView } from "./views/about";
 import { keepersView } from "./views/keepers";

@@ -89,8 +89,8 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
 
   function shotMap(t: Tournament, m: Match, shots: Shot[]): SVGSVGElement {
     const svg = s("svg", { class: "chart", viewBox: "-2 -2 124 84", role: "img", "aria-label": `Карта ударов: ${shots.length}` });
-    for (let i = 0; i < 12; i++) s("rect", { x: i * 10, y: 0, width: 10, height: 80, fill: i % 2 ? "var(--grass)" : "var(--grass-2)" }, svg);
-    const L = { fill: "none", stroke: "var(--chalk)", "stroke-width": 0.35, opacity: 0.7 };
+    for (let i = 0; i < 12; i++) s("rect", { x: i * 10, y: 0, width: 10, height: 80, fill: i % 2 ? "var(--field)" : "var(--field-2)" }, svg);
+    const L = { fill: "none", stroke: "var(--field-line)", "stroke-width": 0.35 };
     s("rect", { x: 0, y: 0, width: 120, height: 80, ...L }, svg);
     s("path", { d: "M 60 0 V 80", ...L }, svg);
     s("circle", { cx: 60, cy: 40, r: 10, ...L }, svg);
@@ -121,7 +121,7 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
   }
 
   function raceChart(m: Match, shots: Shot[]): HTMLElement {
-    const W = 560, H = 300, pad = { l: 34, r: 120, t: 12, b: 28 };
+    const W = 460, H = 300, pad = { l: 34, r: 120, t: 12, b: 28 }; // узкий viewBox: подписи крупнее на экране
     const end = shots.some(sh => sh.p >= 3) ? 120 : 90;
     // компенсированное время прижимаем к концу тайма, чтобы ось шла по порядку ударов
     const at_ = (sh: Shot) => Math.min(sh.m + 0.5, [0, 45, 90, 105, 120][sh.p] ?? 120);
@@ -135,7 +135,7 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
     const X = (mm: number) => pad.l + (mm / end) * (W - pad.l - pad.r), Y = (v: number) => H - pad.b - (v / top) * (H - pad.t - pad.b);
     const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Накопленный xG: ${m.home} ${fmt(m.xg[0])}, ${m.away} ${fmt(m.xg[1])}` });
     for (let v = 0; v <= top + 1e-9; v += top > 2 ? 1 : 0.5) {
-      s("line", { x1: pad.l, x2: W - pad.r, y1: Y(v), y2: Y(v), stroke: "var(--line)" }, svg);
+      s("line", { x1: pad.l, x2: W - pad.r, y1: Y(v), y2: Y(v), stroke: "var(--hair)" }, svg);
       s("text", { x: pad.l - 8, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = fmt(v, 1);
     }
     for (let mm = 0; mm <= end; mm += 15) s("text", { x: X(mm), y: H - 8, "text-anchor": "middle" }, svg).textContent = String(mm);
@@ -145,7 +145,7 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
       for (const p of pts.slice(1)) d += ` H ${X(p.m)} V ${Y(p.v)}`;
       d += ` H ${X(end)}`;
       s("path", { d, fill: "none", stroke: TEAM[side], "stroke-width": 2, "stroke-linejoin": "round" }, svg);
-      for (const p of pts.filter(p => p.goal)) s("circle", { cx: X(p.m), cy: Y(p.v), r: 5, fill: TEAM[side], stroke: "var(--night)", "stroke-width": 2 }, svg);
+      for (const p of pts.filter(p => p.goal)) s("circle", { cx: X(p.m), cy: Y(p.v), r: 5, fill: TEAM[side], stroke: "var(--paper)", "stroke-width": 2 }, svg);
       labels.push({ y: Y(pts.at(-1)!.v), side });
     });
     // подписи у концов линий, разведённые по вертикали
@@ -156,7 +156,7 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
       t.textContent = `${side ? m.away : m.home} ${fmt(m.xg[side])}`;
     }
     // подсказка с перекрестием
-    const cross = s("line", { y1: pad.t, y2: H - pad.b, stroke: "var(--mist)", "stroke-dasharray": "3 3", opacity: 0 }, svg);
+    const cross = s("line", { y1: pad.t, y2: H - pad.b, stroke: "var(--muted)", "stroke-dasharray": "3 3", opacity: 0 }, svg);
     const hit = s("rect", { x: pad.l, y: pad.t, width: W - pad.l - pad.r, height: H - pad.t - pad.b, fill: "transparent" }, svg);
     const at = (pts: { m: number; v: number }[], mm: number) => pts.filter(p => p.m <= mm).at(-1)!.v;
     hit.addEventListener("pointermove", e => {

@@ -20,10 +20,10 @@ const DEFAULT: Preset = {
   flags: { under_pressure: 0, first_time: 1, one_on_one: 0, open_goal: 0, follows_dribble: 0, aerial_won: 0 },
 };
 const MIN_X = 78; // видно 42 ярда от линии ворот, игроки дальше рисуются у края
-// карта опасности: клетки 2×2 ярда, центры x = 119…79, y = 1…79; цвет от тёмного к янтарному до xG 0,4,
+// карта опасности: клетки 2×2 ярда, центры x = 119…79, y = 1…79; цвет от газона к оранжевому до xG 0,4,
 // корень растягивает малые значения: большая часть поля — xG меньше 0,1
 const HEAT_COLS = 40, HEAT_ROWS = 21, HEAT_MAX = 0.4;
-const HEAT_LOW = [16, 33, 40], HEAT_HIGH = [255, 181, 71];
+const HEAT_LOW = [241, 246, 238], HEAT_HIGH = [232, 113, 10];
 const heatColor = (v: number) => {
   const t = Math.min(1, v / HEAT_MAX) ** 0.5;
   return HEAT_LOW.map((c, i) => Math.round(c + (HEAT_HIGH[i] - c) * t));
@@ -81,8 +81,17 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     <div class="mini" aria-hidden="true"><span class="digits" data-id="miniXg"></span><span data-id="miniGeo"></span></div>
     <div class="shot-layout">
       <div class="field">
-        <svg class="pitch" viewBox="-3 -4.5 86 48" role="application"
-          aria-label="Половина поля, ворота сверху. Перетащите игрока или выберите его клавишей Tab и двигайте стрелками; Delete убирает игрока."></svg>
+        <figure>
+          <svg class="pitch" viewBox="-3 -4.5 86 48" role="application"
+            aria-label="Половина поля, ворота сверху. Перетащите игрока или выберите его клавишей Tab и двигайте стрелками; Delete убирает игрока."></svg>
+          <figcaption class="legend">
+            <span><i style="background:var(--model)"></i>бьющий</span>
+            <span><i style="background:var(--ink)"></i>вратарь</span>
+            <span><i style="background:var(--red)"></i>соперники</span>
+            <span><i style="background:var(--blue)"></i>партнёры</span>
+            <span>число над игроком — как изменится xG, если его убрать</span>
+          </figcaption>
+        </figure>
         <div class="tools">
           <button class="btn" data-id="addOpp">Добавить соперника</button>
           <button class="btn" data-id="addMate">Добавить партнёра</button>
@@ -95,13 +104,6 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
         <div class="heat-legend" data-id="heatLegend" hidden>
           <p>Каким был бы xG, если бы бьющий стоял в этой точке при той же расстановке. Двигайте защитников и вратаря — карта перестроится.</p>
           <div class="heat-scale"><i data-id="heatBar"></i><span>0</span><span>0,2</span><span>0,4 и выше</span></div>
-        </div>
-        <div class="legend">
-          <span><i style="background:var(--lamp)"></i>бьющий</span>
-          <span><i style="background:var(--keeper)"></i>вратарь</span>
-          <span><i style="background:var(--rival)"></i>соперники</span>
-          <span><i style="background:var(--chalk)"></i>партнёры</span>
-          <span>число над игроком — как изменится xG, если его убрать</span>
         </div>
       </div>
       <div class="side">
@@ -141,20 +143,20 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
 
   // ---------- поле ----------
   const lines = s("g", {}, svg);
-  for (let i = 0; i < 7; i++) s("rect", { x: 0, y: i * 6, width: 80, height: 6, fill: i % 2 ? "var(--grass)" : "var(--grass-2)" }, lines);
-  const L = { fill: "none", stroke: "var(--chalk)", "stroke-width": 0.3, opacity: 0.8 };
+  for (let i = 0; i < 7; i++) s("rect", { x: 0, y: i * 6, width: 80, height: 6, fill: i % 2 ? "var(--field)" : "var(--field-2)" }, lines);
+  const L = { fill: "none", stroke: "var(--field-line)", "stroke-width": 0.3 };
   s("path", { d: "M 0 42 V 0 H 80 V 42", ...L }, lines);
   s("rect", { x: 18, y: 0, width: 44, height: 18, ...L }, lines);
   s("rect", { x: 30, y: 0, width: 20, height: 6, ...L }, lines);
   s("path", { d: "M 32.7 18 A 10 10 0 0 0 47.3 18", ...L }, lines);
-  s("circle", { cx: 40, cy: 12, r: 0.35, fill: "var(--chalk)" }, lines);
-  const net = s("rect", { x: 36, y: -2.4, width: 8, height: 2.4, fill: "rgba(230,236,231,.1)", stroke: "var(--chalk)", "stroke-width": 0.45 }, lines);
+  s("circle", { cx: 40, cy: 12, r: 0.35, fill: "var(--field-line)" }, lines);
+  const net = s("rect", { x: 36, y: -2.4, width: 8, height: 2.4, fill: "#fff", stroke: "var(--ink)", "stroke-width": 0.45 }, lines);
   const heat = s("image", { class: "heat", x: 0, y: 0, width: 80, height: 42, preserveAspectRatio: "none",
     "aria-hidden": "true" });
   lines.insertBefore(heat, lines.children[7]); // над полосами газона, под разметкой
-  const cone = s("polygon", { fill: "var(--lamp)", opacity: 0.16 }, svg);
+  const cone = s("polygon", { fill: "var(--model)", opacity: 0.12 }, svg);
   const layer = s("g", {}, svg);
-  const ball = s("circle", { r: 0.8, fill: "#fff", opacity: 0 }, svg);
+  const ball = s("circle", { r: 0.8, fill: "#fff", stroke: "var(--ink)", "stroke-width": 0.3, opacity: 0 }, svg);
 
   // ---------- управление ----------
   q("cats").innerHTML = Object.entries(CATS).map(([f, [label, opts]]) =>
@@ -243,24 +245,61 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     const infl = influence(model, scene, base);
     const top = new Set(infl.map((v, i) => [Math.abs(v), i]).filter(([v]) => v >= 0.01)
       .sort((u, w) => w[0] - u[0]).slice(0, 4).map(([, i]) => i));
+    // занятые места на рисунке: фишки и подписи, чтобы подписи не ложились на них и на ворота
+    type Box = [number, number, number, number]; // x0, y0, x1, y1
+    const taken: Box[] = [[POST_LOW - 1, -3, POST_HIGH + 1, 0.6]];
+    const discs = scene.players.map(p => toSvg(Math.max(p.x, MIN_X), p.y));
+    discs.forEach(([cx, cy]) => taken.push([cx - 1.6 * k, cy - 1.6 * k, cx + 1.6 * k, cy + 1.6 * k]));
+    taken.push([sx - 2 * k, sy - 2 * k, sx + 2 * k, sy + 2 * k]);
+    const hits = (b: Box) => taken.filter(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]).length
+      + (b[0] < 0 || b[2] > 80 || b[1] < -4.5 ? 1 : 0);
+    /** Лучшее из мест-кандидатов: [x, y базовой линии, привязка, рамка]. */
+    const place = (cands: [number, number, string, Box][]) => {
+      const best = cands.reduce((a, c) => (hits(c[3]) < hits(a[3]) ? c : a));
+      taken.push(best[3]);
+      return best;
+    };
     scene.players.forEach((p, i) => {
-      const [cx, cy] = toSvg(Math.max(p.x, MIN_X), p.y);
+      const [cx, cy] = discs[i];
       const g = s("g", {
         class: `p${i === selected ? " sel" : ""}`, tabindex: 0, "data-i": i, role: "button",
         "aria-label": `${p.gk ? "вратарь" : p.mate ? "партнёр" : "соперник"}; если убрать, xG ${fmtDelta(infl[i])}`,
       }, layer);
-      s("circle", { cx, cy, r: 3 * k, fill: "transparent" }, g);
+      s("circle", { cx, cy, r: 3.4 * k, fill: "transparent" }, g);
       s("circle", {
-        class: "disc", cx, cy, r: 1.3 * k, fill: p.gk ? "var(--keeper)" : p.mate ? "var(--chalk)" : "var(--rival)",
-        stroke: "rgba(10,21,24,.8)", "stroke-width": 0.3,
+        class: "disc", cx, cy, r: 1.3 * k, fill: p.gk ? "var(--ink)" : p.mate ? "var(--blue)" : "var(--red)",
+        stroke: "#fff", "stroke-width": 0.4,
       }, g);
-      if (top.has(i)) {
-        s("text", { x: cx, y: cy - 2.1 * k, "text-anchor": "middle", fill: infl[i] > 0 ? "#FFB4A8" : "#9CCBF0" }, g).textContent = fmtDelta(infl[i]);
-      }
+    });
+    // подписи вклада — после всех фишек: над игроком, а если там ворота или другая фишка — под ним или сбоку
+    scene.players.forEach((_, i) => {
+      if (!top.has(i)) return;
+      const [cx, cy] = discs[i], w = 3.2 * k, f = 2.1 * k;
+      const [x, y, anchor] = place([
+        [cx, cy - 2.1 * k, "middle", [cx - w, cy - 2.1 * k - f, cx + w, cy - 2.1 * k]],
+        [cx, cy + 2.1 * k + f * 0.75, "middle", [cx - w, cy + 2.1 * k, cx + w, cy + 2.1 * k + f]],
+        [cx + 1.9 * k, cy + f * 0.35, "start", [cx + 1.9 * k, cy - f * 0.6, cx + 1.9 * k + 2 * w, cy + f * 0.4]],
+        [cx - 1.9 * k, cy + f * 0.35, "end", [cx - 1.9 * k - 2 * w, cy - f * 0.6, cx - 1.9 * k, cy + f * 0.4]],
+      ]);
+      s("text", { x, y, "text-anchor": anchor, fill: infl[i] > 0 ? "var(--red)" : "var(--blue)", "aria-hidden": "true" }, layer)
+        .textContent = fmtDelta(infl[i]);
     });
     const g = s("g", { class: `p${selected === "s" ? " sel" : ""}`, tabindex: 0, "data-i": "s", role: "button", "aria-label": "бьющий" }, layer);
-    s("circle", { cx: sx, cy: sy, r: 3.2 * k, fill: "transparent" }, g);
-    s("circle", { class: "disc", cx: sx, cy: sy, r: 1.7 * k, fill: "var(--lamp)", stroke: "rgba(10,21,24,.8)", "stroke-width": 0.35 }, g);
+    s("circle", { cx: sx, cy: sy, r: 3.4 * k, fill: "transparent" }, g);
+    s("circle", { class: "disc", cx: sx, cy: sy, r: 1.7 * k, fill: "var(--model)", stroke: "#fff", "stroke-width": 0.45 }, g);
+    // подпись на рисунке: xG у самого бьющего, там, где она ничего не закрывает
+    const nw = 10.5 * k, nf = 2.7 * k;
+    const sides: [number, number, string, Box][] = [
+      [sx + 2.6 * k, sy + 0.9 * k, "start", [sx + 2.6 * k, sy - nf * 0.6, sx + 2.6 * k + nw, sy + nf * 0.4]],
+      [sx - 2.6 * k, sy + 0.9 * k, "end", [sx - 2.6 * k - nw, sy - nf * 0.6, sx - 2.6 * k, sy + nf * 0.4]],
+    ];
+    if (sx >= 52) sides.reverse(); // при равенстве — сторона, где больше места
+    const [nx, ny, na] = place([
+      ...sides,
+      [sx, sy + 2.6 * k + nf * 0.75, "middle", [sx - nw / 2, sy + 2.6 * k, sx + nw / 2, sy + 2.6 * k + nf]],
+      [sx, sy - 2.6 * k, "middle", [sx - nw / 2, sy - 2.6 * k - nf, sx + nw / 2, sy - 2.6 * k]],
+    ]);
+    s("text", { class: "xgnote", x: nx, y: ny, "text-anchor": na, "aria-hidden": "true" }, layer).textContent = `xG ${fmt(base)}`;
     readout();
   }
 
@@ -269,8 +308,8 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     q("xg").textContent = fmt(base);
     q("miniXg").textContent = fmt(base);
     q("miniGeo").textContent = `только геометрия ${fmt(geo)}`;
-    const rows: [string, number, string][] = [["Нейросеть", base, "var(--lamp)"], ["Только геометрия", geo, "var(--mist)"]];
-    if (info && !edited) rows.push(["xG StatsBomb", info.sb, "var(--away)"]);
+    const rows: [string, number, string][] = [["Нейросеть", base, "var(--model)"], ["Только геометрия", geo, "var(--grey)"]];
+    if (info && !edited) rows.push(["xG StatsBomb", info.sb, "var(--blue)"]);
     q("meters").innerHTML = rows.map(([n, v, c]) =>
       `<div class="meter"><span>${n}</span><div class="track"><i style="width:${(v * 100).toFixed(1)}%;background:${c}"></i></div><b>${fmt(v)}</b></div>`).join("");
     const opp = scene.players.filter(p => !p.mate), gk = opp.find(p => p.gk);
@@ -323,7 +362,7 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
         ball.setAttribute("cx", String(bx)); ball.setAttribute("cy", String(by));
         if (t < 1) requestAnimationFrame(step);
         else {
-          if (goal) net.animate([{ fill: "rgba(255,181,71,.55)" }, { fill: "rgba(230,236,231,.1)" }], { duration: 700 });
+          if (goal) net.animate([{ fill: "rgba(232,113,10,.45)" }, { fill: "#fff" }], { duration: 700 });
           ball.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, delay: 250, fill: "forwards" });
           setTimeout(() => ball.setAttribute("opacity", "0"), 760);
           resolve();
