@@ -1,5 +1,6 @@
-// xG в браузере: прямой проход attention-сети из src/nets.py (3 сида с температурой, среднее)
-// и логрег на геометрии. Веса и предобработка — public/data/model.json из src/export_web.py.
+// xG в браузере: прямой проход attention-сети из src/nets.py (вариант C из src/improve.py: 3 сида с температурой,
+// у каждого — среднее логитов удара и его отражения по ширине поля) и логрег на геометрии.
+// Веса и предобработка — public/data/model.json из src/export_web.py.
 
 export const GOAL_X = 120;
 export const GOAL_Y = 40;
@@ -120,10 +121,17 @@ function tokens(s: Scene): Vec[] {
   ]);
 }
 
+const MIRROR_FOOT: Record<string, string> = { "Left Foot": "Right Foot", "Right Foot": "Left Foot" };
+
 /** xG attention-сети; skip — индекс игрока, которого убрать из расстановки. */
 export function attentionXg(model: Model, s: Scene, skip = -1): number {
   const x = shotVector(model, s), t = tokens(s).filter((_, i) => i !== skip);
-  return model.nets.reduce((a, net, i) => a + sigmoid(forward(net, x, t) / model.temperatures[i]), 0) / model.nets.length;
+  // отражение по ширине поля: другая нога, у игроков меняют знак смещения по ширине от бьющего и от ворот
+  const foot = s.cat.body_part;
+  const xm = shotVector(model, { ...s, cat: { ...s.cat, body_part: MIRROR_FOOT[foot] ?? foot } });
+  const tm = t.map(v => v.map((a, j) => (j === 1 || j === 3 ? -a : a)));
+  return model.nets.reduce((a, net, i) =>
+    a + sigmoid((forward(net, x, t) + forward(net, xm, tm)) / 2 / model.temperatures[i]), 0) / model.nets.length;
 }
 
 /** Логрег только на расстоянии и угле — для сравнения. */

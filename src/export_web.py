@@ -1,7 +1,7 @@
 """Данные для веб-симулятора xG -> web/public/data/.
 
-Обучает attention-сеть по сырой расстановке (3 сида, как в nets.py, с температурой по валидации)
-и логрег на геометрии и сохраняет:
+Обучает attention-сеть по сырой расстановке — вариант C из src/improve.py: лиги 2015/16 и Бундеслига,
+отражение по ширине поля, 3 сида с температурой по валидации — и логрег на геометрии и сохраняет:
   model.json         — веса, параметры предобработки и пресеты (реальные удары из теста);
   matches.json       — тестовые матчи по турнирам: команды, счёт, сумма xG модели и StatsBomb;
   shots/<турнир>.json — удары матчей с расстановкой и xG модели. Пенальти модель не оценивает:
@@ -16,10 +16,13 @@ import json
 import numpy as np
 import pandas as pd
 import torch
+from scipy.special import expit
 
 from baseline import CATEGORICAL, DATA, FLAGS, GEO, logreg_geo
+from improve import Data, logits
+from improve import train as train_net
 from load_shots import BASE, COMPETITIONS, fetch_json
-from nets import SEEDS, AttentionNet, fit_temperature, load_frames, predict, tabular, train_net
+from nets import SEEDS, AttentionNet, load_frames, tabular
 
 OUT = DATA.parent / "web" / "public" / "data"
 NUMERIC = GEO + FLAGS
@@ -166,21 +169,18 @@ def main():
     df = pd.read_csv(DATA / "shots.csv")
     df = df[df["shot_type"] != "Penalty"].reset_index(drop=True)
     players, mask = load_frames(df)
-    is_train = (df["split"] == "train").to_numpy()
-    train = df[is_train]
-    y, groups = train["is_goal"].to_numpy(), train["match_id"].to_numpy()
-
+    fit = df["split"].isin(["train", "train_more"]).to_numpy()
+    train = df[fit]
     prep = tabular(NUMERIC).fit(train)
-    X = prep.transform(df).astype(np.float32)
+    data = Data(df, prep, players, mask)
+    X, every, fit_idx = data.X, np.arange(len(df)), np.where(fit)[0]
     nets, temperatures, preds = [], [], []
     for seed in SEEDS:
-        net, epochs = train_net(lambda n: AttentionNet(n), X[is_train], players[is_train], mask[is_train], y, groups,
-                                seed)
-        t = fit_temperature(net, X[is_train], players[is_train], mask[is_train], y, groups)
+        net, t = train_net(data, fit_idx, train["match_id"].to_numpy(), seed, mirror=True)
         nets.append(net)
         temperatures.append(t)
-        preds.append(predict(net, X, players, mask, t))
-        print(f"сид {seed}: эпох {epochs}, температура {t:.3f}", flush=True)
+        preds.append(expit(logits(net, data, every, mirror=True) / t))
+        print(f"сид {seed}: температура {t:.3f}", flush=True)
     p = np.mean(preds, axis=0)
 
     # проверка: округление весов до 6 знаков почти не меняет прогноз
@@ -188,11 +188,12 @@ def main():
     for net, t in zip(nets, temperatures):
         copy = AttentionNet(X.shape[1])
         copy.load_state_dict({k: torch.tensor(rounded(v), dtype=torch.float32) for k, v in net.state_dict().items()})
-        rounded_preds.append(predict(copy.eval(), X, players, mask, t))
+        rounded_preds.append(expit(logits(copy.eval(), data, every, mirror=True) / t))
     p_site = np.mean(rounded_preds, 0)  # ровно та сеть, что работает в браузере
     print(f"макс. изменение xG от округления весов: {np.abs(p_site - p).max():.2e}")
 
-    geo = logreg_geo().fit(train, y)
+    leagues = df[df["split"] == "train"]  # логрег на геометрии для сравнения — как в отчёте, на четырёх лигах
+    geo = logreg_geo().fit(leagues, leagues["is_goal"].to_numpy())
     scaler, lr = geo[0].named_transformers_["num"], geo[-1]
     num = prep.named_transformers_["num"]
     imputer, std = num[0], num[1]
