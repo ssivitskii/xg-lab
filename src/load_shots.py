@@ -6,6 +6,7 @@
     python src/load_shots.py            # все соревнования из COMPETITIONS
     python src/load_shots.py --only train
     python src/load_shots.py --only train_women
+    python src/load_shots.py --only train_more
 """
 import argparse
 import csv
@@ -25,6 +26,8 @@ COMPETITIONS = {
     "La Liga 2015/16": (11, 27, "train"),
     "Serie A 2015/16": (12, 27, "train"),
     "Ligue 1 2015/16": (7, 27, "train"),
+    # пятая лига того же сезона: дополнительное обучение (src/improve.py)
+    "1. Bundesliga 2015/16": (9, 27, "train_more"),
     "Euro 2020": (55, 43, "test_men"),
     "World Cup 2022": (43, 106, "test_men"),
     "AFCON 2023": (1267, 107, "test_men"),
@@ -101,7 +104,7 @@ def load_match(match_id):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", help="train / test_men / test_women / train_women / extra_men / extra_women")
+    ap.add_argument("--only", help="train / train_more / test_men / test_women / train_women / extra_men / extra_women")
     ap.add_argument("--workers", type=int, default=12)
     args = ap.parse_args()
 

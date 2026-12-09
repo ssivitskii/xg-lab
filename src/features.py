@@ -120,6 +120,7 @@ def shot_row(s):
         "aerial_won": int(bool(sh.get("aerial_won"))),
         # не признаки: цель и эталон StatsBomb
         "is_goal": int(sh["outcome"]["name"] == "Goal"),
+        "outcome": sh["outcome"]["name"],
         "statsbomb_xg": sh.get("statsbomb_xg"),
         # для post-shot xG (src/psxg.py): удар в створ, точка в створе и вратарь соперника
         "on_target": int(sh["outcome"]["name"] in ON_TARGET),
