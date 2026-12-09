@@ -36,3 +36,19 @@ def test_attention_net_handles_shot_without_frame():
     assert torch.isfinite(logit).all()
     assert attn[1, 0].item() == pytest.approx(1.0)       # без расстановки всё внимание на пустом токене
     assert attn[0, 4:].sum().item() == pytest.approx(0.0)  # пустые слоты не получают внимания
+
+
+def test_mirror_matches_scene_reflected_across_pitch_width():
+    """Отражение в improve.py (знак столбцов токена, другая нога) равно той же сцене при y -> 80 - y."""
+    import pandas as pd
+
+    from improve import FLIP, mirrored
+
+    shooter = [104.0, 31.0]
+    flipped = [{**p, "location": [p["location"][0], 80 - p["location"][1]]} for p in frame()]
+    tokens, mask = player_tokens(shooter, frame())
+    tokens_m, mask_m = player_tokens([shooter[0], 80 - shooter[1]], flipped)
+    assert (mask == mask_m).all()
+    assert tokens_m == pytest.approx(tokens * FLIP)
+    feet = pd.DataFrame({"body_part": ["Left Foot", "Right Foot", "Head"]})
+    assert mirrored(feet)["body_part"].tolist() == ["Right Foot", "Left Foot", "Head"]
