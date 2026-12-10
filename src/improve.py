@@ -19,6 +19,7 @@
 """
 import argparse
 import copy
+import hashlib
 
 import numpy as np
 import pandas as pd
@@ -38,6 +39,28 @@ VARIANTS = {"A": {}, "B": {"more": True}, "C": {"more": True, "mirror": True},
 OUTCOMES = {"Goal": 0, "Saved": 1, "Saved to Post": 1, "Blocked": 2}  # остальное — мимо (3)
 FLIP = np.array([1, -1, 1, -1, 1, 1, 1, 1], dtype=np.float32)  # знак колонок токена игрока при отражении
 AUX_WEIGHT = 0.5
+
+
+class Net(AttentionNet):
+    """AttentionNet с выбором ширины d и числа слоёв self-attention; при layers=1 совпадает с AttentionNet."""
+
+    def __init__(self, n_shot, d=32, layers=1, **kw):
+        super().__init__(n_shot, d, **kw)
+        heads, dropout = kw.get("heads", 4), kw.get("dropout", 0.1)
+        self.extra = nn.ModuleList(nn.TransformerEncoderLayer(d, heads, dim_feedforward=2 * d, dropout=dropout,
+                                                              batch_first=True, norm_first=True)
+                                   for _ in range(layers - 1))
+
+    def forward(self, x, players, mask):
+        if not len(self.extra):
+            return super().forward(x, players, mask)
+        q = self.shot(x)
+        p = torch.cat([self.null.expand(len(x), -1, -1), self.player(players)], 1)
+        pad = torch.cat([torch.zeros(len(x), 1, dtype=torch.bool), ~mask], 1)
+        for layer in [self.encoder, *self.extra]:
+            p = layer(p, src_key_padding_mask=pad)
+        pooled, _ = self.pool(q.unsqueeze(1), p, p, key_padding_mask=pad, need_weights=False)
+        return self.head(torch.cat([q, pooled.squeeze(1)], -1)).squeeze(-1)
 
 
 class AuxNet(AttentionNet):
@@ -87,13 +110,14 @@ def logits(net, data, idx, mirror):
     return z
 
 
-def train(data, idx, groups, seed, mirror=False, aux=False, max_epochs=200, patience=15, batch=512, lr=1e-3):
-    """Как nets.train_net, плюс отражение и голова исхода. Возвращает сеть и температуру по валидации."""
+def train(data, idx, groups, seed, mirror=False, aux=False, d=32, layers=1,
+          max_epochs=200, patience=15, batch=512, lr=1e-3):
+    """Как nets.train_net, плюс отражение, голова исхода, ширина и глубина. Возвращает сеть и температуру."""
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     tr_df, va_df = split_by_match(pd.DataFrame({"match_id": groups}))
     tr, va = idx[tr_df.index.to_numpy()], idx[va_df.index.to_numpy()]
-    net = (AuxNet if aux else AttentionNet)(data.X.shape[1])
+    net = AuxNet(data.X.shape[1]) if aux else Net(data.X.shape[1], d=d, layers=layers)
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-3)
     bce, ce = nn.BCEWithLogitsLoss(), nn.CrossEntropyLoss()
     best, best_state, bad = np.inf, None, 0
@@ -128,20 +152,34 @@ def train(data, idx, groups, seed, mirror=False, aux=False, max_epochs=200, pati
     return net, t
 
 
-def fit_predict(df, players, mask, fit, pred, variant):
-    """Обучение на строках fit (3 сида), прогноз с температурой на строках pred — среднее вероятностей сидов."""
-    opts = VARIANTS[variant]
+def fit_predict(df, players, mask, fit, pred, opts, label, cache=None):
+    """Обучение на строках fit, прогноз с температурой на строках pred — среднее вероятностей сидов.
+
+    opts: more, mirror, aux, numeric (признаки удара), d, layers, seeds. cache — (папка, имя разбиения):
+    прогноз каждого сида сохраняется на диск и при повторном запуске не пересчитывается.
+    """
     if not opts.get("more"):
         fit = fit & (df["split"] != "train_more").to_numpy()
     fit_idx, pred_idx = np.where(fit)[0], np.where(pred)[0]
-    prep = tabular(GEO + FLAGS).fit(df.iloc[fit_idx])
-    data = Data(df, prep, players, mask)
-    groups = df["match_id"].to_numpy()[fit_idx]
+    data = None
+    mirror = opts.get("mirror", False)
+    key = hashlib.md5(",".join(f"{k}={opts[k]}" for k in sorted(opts) if k != "seeds").encode()).hexdigest()[:12]
     runs = []
-    for seed in SEEDS:
-        net, t = train(data, fit_idx, groups, seed, opts.get("mirror", False), opts.get("aux", False))
-        runs.append(expit(logits(net, data, pred_idx, opts.get("mirror", False)) / t))
-        print(f"  {variant}, сид {seed}: T = {t:.3f}", flush=True)
+    for seed in opts.get("seeds", SEEDS):
+        path = cache and cache[0] / f"{key}__{cache[1].replace('/', '-')}__{seed}.npy"
+        if path and path.exists():
+            runs.append(np.load(path))
+            continue
+        if data is None:
+            prep = tabular(opts.get("numeric", GEO + FLAGS)).fit(df.iloc[fit_idx])
+            data = Data(df, prep, players, mask)
+        net, t = train(data, fit_idx, df["match_id"].to_numpy()[fit_idx], seed, mirror, opts.get("aux", False),
+                       opts.get("d", 32), opts.get("layers", 1))
+        runs.append(expit(logits(net, data, pred_idx, mirror) / t))
+        if path:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            np.save(path, runs[-1])
+        print(f"  {label}, сид {seed}: T = {t:.3f}", flush=True)
     return np.mean(runs, axis=0)
 
 
@@ -164,7 +202,7 @@ def cross_validate(df, players, mask):
         fit = df["split"].isin(["train", "train_more"]).to_numpy() & ~held
         print(f"Отложена {league}", flush=True)
         for v in VARIANTS:
-            preds[v][held] = fit_predict(df, players, mask, fit, held, v)
+            preds[v][held] = fit_predict(df, players, mask, fit, held, VARIANTS[v], v)
     preds["StatsBomb xG"] = df["statsbomb_xg"].to_numpy()
     leagues = df[is_league].reset_index(drop=True)
     p = {k: v[is_league] for k, v in preds.items()}
@@ -191,7 +229,7 @@ def cross_validate(df, players, mask):
 def test(df, players, mask, variant):
     fit = df["split"].isin(["train", "train_more"]).to_numpy()
     tests = df["split"].isin(["test_men", "test_women", "extra_men", "extra_women"]).to_numpy()
-    preds = {v: fit_predict(df, players, mask, fit, tests, v) for v in dict.fromkeys(["A", variant])}
+    preds = {v: fit_predict(df, players, mask, fit, tests, VARIANTS[v], v) for v in dict.fromkeys(["A", variant])}
     sub = df[tests].reset_index(drop=True)
     preds["StatsBomb xG"] = sub["statsbomb_xg"].to_numpy()
     pairs = [(variant, "StatsBomb xG"), (variant, "A")] if variant != "A" else [("A", "StatsBomb xG")]
