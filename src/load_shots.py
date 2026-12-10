@@ -1,12 +1,14 @@
 """Скачивает удары из StatsBomb Open Data и сохраняет их по матчам в data/raw_shots/.
 
-Из файла событий матча (~3 МБ) остаются только удары и пасы, после которых
-они были нанесены. Повторный запуск докачивает недостающие матчи.
+Из файла событий матча (~3 МБ) остаются только удары, пасы, после которых они были нанесены,
+и контекст атаки перед ударом (context_features). Повторный запуск докачивает недостающие матчи
+и матчи, скачанные без контекста.
 
     python src/load_shots.py            # все соревнования из COMPETITIONS
     python src/load_shots.py --only train
     python src/load_shots.py --only train_women
     python src/load_shots.py --only train_more
+    python src/load_shots.py --only holdout_men
 """
 import argparse
 import csv
@@ -49,6 +51,14 @@ COMPETITIONS = {
     "Serie A Women 2023/24": (131, 281, "train_women"),
     "NWSL 2018": (49, 3, "train_women"),
     "NWSL 2023": (49, 107, "train_women"),
+    # отложенная выборка (src/improve2.py): свежие мужские сезоны, во всех матчах одна команда, кроме ISL;
+    # открывается один раз, после выбора варианта на лигах 2015/16
+    "Ligue 1 2021/22": (7, 108, "holdout_men"),
+    "Ligue 1 2022/23": (7, 235, "holdout_men"),
+    "1. Bundesliga 2023/24": (9, 281, "holdout_men"),
+    "La Liga 2020/21": (11, 90, "holdout_men"),
+    "MLS 2023": (44, 107, "holdout_men"),
+    "Indian Super League 2021/22": (1238, 108, "holdout_men"),
 }
 
 PASS_FIELDS = ("height", "cross", "through_ball", "cut_back", "switch", "type", "technique")
@@ -65,11 +75,40 @@ def fetch_json(url, retries=4):
             time.sleep(2 ** attempt)
 
 
+def seconds(e):
+    h, m, s = e["timestamp"].split(":")
+    return int(h) * 3600 + int(m) * 60 + float(s)
+
+
+def context_features(events, i):
+    """Контекст атаки перед ударом events[i] по событиям той же команды в том же тайме.
+
+    rebound      — та же команда била не раньше чем за 5 с до этого удара (добивание);
+    poss_seconds — секунд от первого события владения до удара (не больше 60);
+    poss_passes  — точных передач команды в этом владении до удара (не больше 30);
+    progress_10s — на сколько ярдов к воротам продвинулся мяч за 10 с до удара: x удара минус x первого
+                   события команды с координатой в этом окне (координаты StatsBomb — в направлении атаки команды).
+    """
+    shot, team = events[i], events[i]["team"]["name"]
+    t = seconds(shot)
+    before = [e for e in events[:i] if e["period"] == shot["period"]]
+    own = [e for e in before if e["team"]["name"] == team]
+    poss = [e for e in before if e["possession"] == shot["possession"]]
+    window = [e for e in own if t - seconds(e) <= 10 and "location" in e]
+    return {
+        "rebound": int(any(e["type"]["name"] == "Shot" and t - seconds(e) <= 5 for e in own)),
+        "poss_seconds": round(min(t - seconds(poss[0]), 60.0), 2) if poss else 0.0,
+        "poss_passes": min(sum(e["type"]["name"] == "Pass" and "outcome" not in e["pass"]
+                               and e["team"]["name"] == team for e in poss), 30),
+        "progress_10s": round(shot["location"][0] - window[0]["location"][0], 1) if window else 0.0,
+    }
+
+
 def extract_shots(events):
-    """Удары матча + краткое описание паса, который к ним привёл."""
+    """Удары матча + краткое описание паса, который к ним привёл, и контекст атаки."""
     passes = {e["id"]: e for e in events if e["type"]["name"] == "Pass"}
     shots = []
-    for e in events:
+    for i, e in enumerate(events):
         if e["type"]["name"] != "Shot":
             continue
         key_pass = passes.get(e["shot"].get("key_pass_id"))
@@ -86,6 +125,7 @@ def extract_shots(events):
             "key_pass": None if key_pass is None else {
                 k: key_pass["pass"][k] for k in PASS_FIELDS if k in key_pass["pass"]
             },
+            "context": context_features(events, i),
         })
     return shots
 
@@ -93,7 +133,9 @@ def extract_shots(events):
 def load_match(match_id):
     out = DATA / "raw_shots" / f"{match_id}.json"
     if out.exists():
-        return 0
+        shots = json.loads(out.read_text())
+        if not shots or "context" in shots[0]:
+            return 0
     events = fetch_json(f"{BASE}/events/{match_id}.json")
     shots = extract_shots(events)
     tmp = out.with_suffix(".tmp")
@@ -104,7 +146,8 @@ def load_match(match_id):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", help="train / train_more / test_men / test_women / train_women / extra_men / extra_women")
+    ap.add_argument("--only", help="выборка из COMPETITIONS: train, train_more, test_men, test_women, train_women, "
+                                   "extra_men, extra_women, holdout_men")
     ap.add_argument("--workers", type=int, default=12)
     args = ap.parse_args()
 
@@ -126,7 +169,8 @@ def main():
     with matches_csv.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["match_id", "competition", "split", "match_date"])
         w.writeheader()
-        w.writerows(old + rows)
+        order = {name: i for i, name in enumerate(COMPETITIONS)}  # порядок строк не зависит от --only
+        w.writerows(sorted(old + rows, key=lambda r: order.get(r["competition"], len(order))))
 
     done = failed = 0
     with ThreadPoolExecutor(args.workers) as pool:

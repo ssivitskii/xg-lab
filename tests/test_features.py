@@ -68,3 +68,28 @@ def test_goal_mouth_point_extends_save_to_goal_line_on_markup_grid():
     assert goal_mouth_point((108, 40), (118, 42.1, 0.5)) == (42.5, 0.5)
     # далеко за штангой и выше перекладины -> обрезается до ярда за штангой и до перекладины
     assert goal_mouth_point((100, 40), (110, 20, 3.0)) == (35.0, 2.67)
+
+
+def test_context_features_rebound_possession_and_progress():
+    """Контекст атаки (load_shots.context_features) считается только по событиям до удара в том же тайме."""
+    from load_shots import context_features
+
+    def ev(t, kind, team="A", poss=2, loc=None, period=1, **extra):
+        e = {"timestamp": f"00:00:{t:06.3f}", "type": {"name": kind}, "team": {"name": team}, "possession": poss,
+             "period": period, **extra}
+        return {**e, "location": loc} if loc else e
+
+    events = [
+        ev(1.0, "Pass", poss=1, loc=[30, 40], **{"pass": {}}),
+        ev(10.0, "Pass", loc=[60, 40], **{"pass": {}}),                            # начало владения 2
+        ev(12.0, "Pass", loc=[70, 40], **{"pass": {"outcome": {"name": "Out"}}}),  # неточная — не считается
+        ev(14.0, "Pass", team="B", loc=[50, 40], **{"pass": {}}),                  # передача соперника не считается
+        ev(17.0, "Shot", loc=[100, 40]),
+        ev(20.0, "Shot", loc=[110, 38]),
+        ev(20.0, "Shot", loc=[110, 38], period=2),
+    ]
+    first, second, next_half = (context_features(events, i) for i in (4, 5, 6))
+    assert first == {"rebound": 0, "poss_seconds": 7.0, "poss_passes": 1, "progress_10s": 40.0}
+    assert second["rebound"] == 1 and second["poss_seconds"] == 10.0     # тот же удар 3 с назад — добивание
+    assert second["progress_10s"] == 50.0  # окно 10 с включает передачу на 10-й секунде: 110 − 60
+    assert next_half == {"rebound": 0, "poss_seconds": 0.0, "poss_passes": 0, "progress_10s": 0.0}

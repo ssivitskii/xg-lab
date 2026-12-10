@@ -17,6 +17,7 @@ GOAL_X, POST_LOW, POST_HIGH = 120.0, 36.0, 44.0
 GOAL_CENTER = (GOAL_X, (POST_LOW + POST_HIGH) / 2)
 CROSSBAR = 2.67  # высота ворот, ярды
 ON_TARGET = ("Goal", "Saved", "Saved to Post")
+CONTEXT = ["rebound", "poss_seconds", "poss_passes", "progress_10s"]
 
 
 def distance(x, y):
@@ -118,6 +119,8 @@ def shot_row(s):
         "open_goal": int(bool(sh.get("open_goal"))),
         "follows_dribble": int(bool(sh.get("follows_dribble"))),
         "aerial_won": int(bool(sh.get("aerial_won"))),
+        # контекст атаки (load_shots.context_features); нет в файлах, скачанных до него
+        **{k: s.get("context", {}).get(k, float("nan")) for k in CONTEXT},
         # не признаки: цель и эталон StatsBomb
         "is_goal": int(sh["outcome"]["name"] == "Goal"),
         "outcome": sh["outcome"]["name"],
