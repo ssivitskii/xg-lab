@@ -1,7 +1,8 @@
 """Данные для веб-симулятора xG -> web/public/data/.
 
-Обучает attention-сеть по сырой расстановке — вариант C из src/improve.py: лиги 2015/16 и Бундеслига,
-отражение по ширине поля, 3 сида с температурой по валидации — и логрег на геометрии и сохраняет:
+Обучает attention-сеть по сырой расстановке — вариант C из src/improve.py с доп. данными из src/improve3.py:
+лиги 2015/16, Бундеслига, сезоны Барселоны и Арсенала (train_extra), отражение по ширине поля, 3 сида
+с температурой по валидации — и логрег на геометрии и сохраняет:
   model.json         — веса, параметры предобработки и пресеты (реальные удары из теста);
   matches.json       — тестовые матчи по турнирам: команды, счёт, сумма xG модели и StatsBomb;
   shots/<турнир>.json — удары матчей с расстановкой и xG модели. Пенальти модель не оценивает:
@@ -169,7 +170,7 @@ def main():
     df = pd.read_csv(DATA / "shots.csv")
     df = df[df["shot_type"] != "Penalty"].reset_index(drop=True)
     players, mask = load_frames(df)
-    fit = df["split"].isin(["train", "train_more"]).to_numpy()
+    fit = df["split"].isin(["train", "train_more", "train_extra"]).to_numpy()
     train = df[fit]
     prep = tabular(NUMERIC).fit(train)
     data = Data(df, prep, players, mask)
