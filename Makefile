@@ -1,4 +1,4 @@
-# Весь пайплайн одной командой: make all (~2 ч 45 мин на CPU, данные ~230 МБ). Подробности шагов — в README.
+# Весь пайплайн одной командой: make all (~3 ч 30 мин на CPU, данные ~260 МБ). Подробности шагов — в README.
 PY := .venv/bin/python
 
 .PHONY: all setup data report site check lint test e2e
@@ -21,6 +21,7 @@ report:
 	$(PY) src/nets.py
 	$(PY) src/improve.py --cv --test C
 	$(PY) src/improve2.py --cv --final
+	$(PY) src/improve3.py --cv --final
 	$(PY) src/women.py
 
 # данные сайта и сборка

@@ -9,6 +9,8 @@
     python src/load_shots.py --only train_women
     python src/load_shots.py --only train_more
     python src/load_shots.py --only holdout_men
+    python src/load_shots.py --only train_extra
+    python src/load_shots.py --only holdout_laliga
 """
 import argparse
 import csv
@@ -59,6 +61,24 @@ COMPETITIONS = {
     "La Liga 2020/21": (11, 90, "holdout_men"),
     "MLS 2023": (44, 107, "holdout_men"),
     "Indian Super League 2021/22": (1238, 108, "holdout_men"),
+    # больше мужских клубных матчей (src/improve3.py): в открытых данных только матчи Барселоны и Арсенала;
+    # последние три сезона Ла Лиги — новая отложенная выборка
+    "La Liga 2004/05": (11, 37, "train_extra"),
+    "La Liga 2005/06": (11, 38, "train_extra"),
+    "La Liga 2006/07": (11, 39, "train_extra"),
+    "La Liga 2007/08": (11, 40, "train_extra"),
+    "La Liga 2008/09": (11, 41, "train_extra"),
+    "La Liga 2009/10": (11, 21, "train_extra"),
+    "La Liga 2010/11": (11, 22, "train_extra"),
+    "La Liga 2011/12": (11, 23, "train_extra"),
+    "La Liga 2012/13": (11, 24, "train_extra"),
+    "La Liga 2013/14": (11, 25, "train_extra"),
+    "La Liga 2014/15": (11, 26, "train_extra"),
+    "La Liga 2016/17": (11, 2, "train_extra"),
+    "Premier League 2003/04": (2, 44, "train_extra"),
+    "La Liga 2017/18": (11, 1, "holdout_laliga"),
+    "La Liga 2018/19": (11, 4, "holdout_laliga"),
+    "La Liga 2019/20": (11, 42, "holdout_laliga"),
 }
 
 PASS_FIELDS = ("height", "cross", "through_ball", "cut_back", "switch", "type", "technique")
@@ -147,7 +167,7 @@ def load_match(match_id):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", help="выборка из COMPETITIONS: train, train_more, test_men, test_women, train_women, "
-                                   "extra_men, extra_women, holdout_men")
+                                   "extra_men, extra_women, holdout_men, train_extra, holdout_laliga")
     ap.add_argument("--workers", type=int, default=12)
     args = ap.parse_args()
 

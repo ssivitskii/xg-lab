@@ -155,11 +155,13 @@ def train(data, idx, groups, seed, mirror=False, aux=False, d=32, layers=1,
 def fit_predict(df, players, mask, fit, pred, opts, label, cache=None):
     """Обучение на строках fit, прогноз с температурой на строках pred — среднее вероятностей сидов.
 
-    opts: more, mirror, aux, numeric (признаки удара), d, layers, seeds. cache — (папка, имя разбиения):
+    opts: more, extra, mirror, aux, numeric (признаки удара), d, layers, seeds. cache — (папка, имя разбиения):
     прогноз каждого сида сохраняется на диск и при повторном запуске не пересчитывается.
     """
     if not opts.get("more"):
         fit = fit & (df["split"] != "train_more").to_numpy()
+    if not opts.get("extra"):
+        fit = fit & (df["split"] != "train_extra").to_numpy()
     fit_idx, pred_idx = np.where(fit)[0], np.where(pred)[0]
     data = None
     mirror = opts.get("mirror", False)
