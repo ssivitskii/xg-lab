@@ -47,6 +47,37 @@ test("Удар: сдвиг вратаря меняет xG, карта опасн
   expect(errors).toEqual([]);
 });
 
+test("Удар: ворота глазами бьющего следуют за сценой, мяч виден при каждом ударе", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("#/udar");
+  const men = page.locator(".eyes .man"), keeper = page.locator('.pitch .p[aria-label^="вратарь"]');
+  await expect(men).toHaveCount(5); // двое из семи стоят за спиной бьющего
+  const before = await men.first().getAttribute("transform"); // дальний — вратарь
+  await keeper.focus();
+  await keeper.press("Shift+ArrowRight");
+  await expect(men.first()).not.toHaveAttribute("transform", before!);
+
+  const ball = page.locator(".pitch > circle"), shoot = page.getByRole("button", { name: "Пробить", exact: true });
+  for (let i = 1; i <= 2; i++) {
+    await shoot.click();
+    await expect.poll(() => ball.evaluate(b => getComputedStyle(b).opacity), { intervals: [50] }).toBe("1");
+    await expect(page.locator('[data-id="tally"]')).toContainText(`Пробито ${i}`);
+  }
+  const status = page.locator('[data-id="status"]');
+  await expect(status).toHaveText(/^(Гол!|Не забил)$/);
+  await keeper.press("Shift+ArrowLeft"); // исход относился к прежней расстановке
+  await expect(status).toBeEmpty();
+  // все готовые сцены, в том числе удар почти с линии ворот
+  const chips = page.locator(".presets .chip");
+  for (let i = 0; i < await chips.count(); i++) {
+    await chips.nth(i).click();
+    await expect(page.locator(".pitch .xgnote")).toHaveText(`xG ${await page.locator('[data-id="xg"]').textContent()}`);
+    await expect(page.locator(".eyes")).toHaveAttribute("aria-label", /^Ворота глазами бьющего/);
+  }
+  await noHorizontalScroll(page);
+  expect(errors).toEqual([]);
+});
+
 test("Матч: финал Евро-2024 со счётом, картой ударов и розыгрышем", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("#/match");

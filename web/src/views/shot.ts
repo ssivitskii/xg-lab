@@ -2,6 +2,7 @@
 import { loadModel, loadShots, loadTournaments, minuteLabel, shotScene } from "../model/data";
 import { angle, attentionXg, distance, geoXg, inCone, influence, POST_HIGH, POST_LOW, type Model, type Scene } from "../model/xg";
 import { $, fmt, fmtDelta, h, pct, reducedMotion, s } from "../ui/dom";
+import { eyesView } from "../ui/eyes";
 import { CATS, COMPETITIONS, FLAGS } from "../ui/labels";
 
 interface Preset extends Scene {
@@ -93,6 +94,10 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
             <span>число над игроком — как изменится xG, если его убрать</span>
           </figcaption>
         </figure>
+        <figure>
+          <svg class="eyes" role="img"></svg>
+          <figcaption>Ворота глазами бьющего. Оранжевый — створ, фигуры закрывают его часть. Рост и позы условные: в данных есть только точки на поле.</figcaption>
+        </figure>
         <div class="tools">
           <button class="btn" data-id="addOpp">Добавить соперника</button>
           <button class="btn" data-id="addMate">Добавить партнёра</button>
@@ -134,6 +139,7 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     </div>`);
   const q = <T extends Element = HTMLElement>(id: string) => $<T>(root, `[data-id="${id}"]`);
   const svg = $<SVGSVGElement>(root, ".pitch");
+  const eyes = eyesView($<SVGSVGElement>(root, ".eyes"));
   const waffle = q("waffle");
   for (let i = 0; i < WAFFLE; i++) waffle.appendChild(h("i"));
 
@@ -184,6 +190,7 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     results = []; tries = 0; goals = 0;
     waffle.querySelectorAll("i").forEach(i => { i.className = ""; });
     q("tally").textContent = "Нажмите «Пробить» — исход разыграется с вероятностью xG.";
+    q("status").textContent = ""; // «Гол!» относился к прежней сцене
   }
   function changed() {
     if (!edited) { edited = true; showPresets(); }
@@ -334,6 +341,7 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     s("circle", { cx: sx, cy: sy, r: 3.4 * k, fill: "transparent" }, g);
     s("circle", { class: "disc", cx: sx, cy: sy, r: 1.7 * k, fill: "var(--model)", stroke: "#fff", "stroke-width": 0.45 }, g);
     s("text", { class: "xgnote", x: nx, y: ny, "text-anchor": na, "aria-hidden": "true" }, layer).textContent = `xG ${fmt(base)}`;
+    eyes.render(scene, typeof selected === "number" ? selected : -1);
     readout();
   }
 
@@ -376,6 +384,7 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     q("tally").replaceChildren("Пробито ", h("b", { text: String(tries) }), ", забито ", h("b", { text: String(goals) }),
       ` — ${pct(goals / tries)}. Модель ждёт ${pct(base)}.`);
   }
+  let fades: Animation[] = [];
   function flight(goal: boolean): Promise<void> {
     const [sx, sy] = toSvg(Math.max(scene.shooter[0], MIN_X), scene.shooter[1]);
     const blockers = scene.players.filter(p => !p.mate && !p.gk && inCone([p.x, p.y], scene.shooter));
@@ -386,6 +395,8 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     else if (gk && Math.random() < 0.5) { [tx, ty] = toSvg(gk.x, gk.y); }
     else { tx = Math.random() < 0.5 ? POST_LOW - 1.5 - Math.random() * 3 : POST_HIGH + 1.5 + Math.random() * 3; ty = -2; }
     if (reducedMotion()) return Promise.resolve();
+    fades.forEach(f => f.cancel()); // иначе прозрачность от прошлого удара прячет мяч
+    const [fromX, fromY] = scene.shooter, high = 0.3 + Math.random() * 2; // высота условная: модель её не знает
     const cx = (sx + tx) / 2, cy = Math.min(sy, ty) - 3; // небольшая дуга
     return new Promise(resolve => {
       const t0 = performance.now(), dur = 520;
@@ -394,11 +405,11 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
         const t = Math.min(1, (now - t0) / dur), e = 1 - (1 - t) ** 2;
         const bx = (1 - e) ** 2 * sx + 2 * (1 - e) * e * cx + e * e * tx, by = (1 - e) ** 2 * sy + 2 * (1 - e) * e * cy + e * e * ty;
         ball.setAttribute("cx", String(bx)); ball.setAttribute("cy", String(by));
+        eyes.ball(fromX + (120 - ty - fromX) * e, fromY + (tx - fromY) * e, high * e);
         if (t < 1) requestAnimationFrame(step);
         else {
-          if (goal) net.animate([{ fill: "rgba(232,113,10,.45)" }, { fill: "#fff" }], { duration: 700 });
-          ball.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, delay: 250, fill: "forwards" });
-          setTimeout(() => ball.setAttribute("opacity", "0"), 760);
+          if (goal) { net.animate([{ fill: "rgba(232,113,10,.45)" }, { fill: "#fff" }], { duration: 700 }); eyes.flash(); }
+          fades = [ball, eyes.ballDot].map(b => b.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, delay: 250, fill: "forwards" }));
           resolve();
         }
       };
