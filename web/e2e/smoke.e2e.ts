@@ -59,6 +59,33 @@ test("Матч: финал Евро-2024 со счётом, картой уда�
   expect(errors).toEqual([]);
 });
 
+test("Матч: проигрыш по минутам меняет счёт, карту и график", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("#/match");
+  const score = page.locator(".scorebar .digits"), slider = page.getByRole("slider", { name: "Минута матча" });
+  await expect(score).toHaveText("2:1");
+  await slider.fill("60"); // голы финала: 47′, 73′, 86′
+  await expect(score).toHaveText("1:0");
+  await expect(page.locator(".shot.later")).not.toHaveCount(0);
+  await slider.fill("84");
+  await expect(score).toHaveText("1:1");
+  await page.getByRole("button", { name: "Продолжить" }).click();
+  await expect(page.getByRole("button", { name: "Пауза" })).toBeVisible();
+  await expect(score).toHaveText("2:1");
+  await expect(page.getByRole("button", { name: "Проиграть матч" })).toBeVisible();
+  await expect(page.locator(".shot.later")).toHaveCount(0);
+  await expect(page.locator(".xgline b")).toHaveText("1,94 — 0,79");
+  await noHorizontalScroll(page);
+  expect(errors).toEqual([]);
+});
+
+test("Матч: без анимаций остаётся ползунок минут", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("#/match");
+  await expect(page.getByRole("slider", { name: "Минута матча" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Проиграть матч" })).toBeHidden();
+});
+
 test("Вратари: выбор вратаря обновляет карточку и адрес", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("#/vratari/seriea");

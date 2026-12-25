@@ -274,6 +274,27 @@ select:hover, .picker input:hover { border-color: var(--ink); }
 .scorebar .sbline { margin-left: 24px; white-space: nowrap; }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 8px 2px; vertical-align: middle; }
 .meta { grid-column: 1 / -1; color: var(--muted); font-size: 14px; }
+.playback { display: grid; grid-template-columns: 156px minmax(0, 1fr) 4ch; gap: 6px 16px; align-items: center; margin-top: 20px; }
+.playback input {
+  grid-column: 2;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  appearance: none;
+  cursor: pointer;
+  border-radius: var(--radius);
+  background: linear-gradient(var(--ink), var(--ink)) left center / var(--pos, 100%) 3px no-repeat, linear-gradient(var(--hair-2), var(--hair-2)) center / 100% 3px no-repeat;
+}
+.playback input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border: 2px solid var(--paper); border-radius: 50%; background: var(--ink); }
+.playback input::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border: 2px solid var(--paper); border-radius: 50%; background: var(--ink); }
+.playback .btn[hidden] ~ input { grid-column: 1 / 3; }
+.playback .clock { font: 600 20px/1 var(--serif); font-variant-numeric: lining-nums tabular-nums; text-align: right; }
+.playback .note { grid-column: 1 / -1; min-height: 1.5em; }
+.shot .dot, .chart .ring { transform-box: fill-box; transform-origin: center; }
+.shot .dot { transition: opacity 0.2s ease-out, transform 0.2s ease-out; }
+.shot.later { visibility: hidden; }
+.shot.later .dot { opacity: 0; transform: scale(0.5); }
+.chart .ring { pointer-events: none; }
 .panels { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 40px; margin-top: 32px; }
 .panels figure, .kgoal { margin: 0; }
 figcaption { color: var(--muted); font-size: 14px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--hair); }
@@ -424,6 +445,9 @@ details.all-shots summary:hover { color: var(--model-ink); }
   .scorebar { column-gap: 12px; }
   .scorebar .team { font-size: 20px; gap: 6px; }
   .scorebar .team .swatch { margin: 0; }
+  .playback { grid-template-columns: 156px minmax(0, 1fr); }
+  .playback input, .playback .btn[hidden] ~ input { grid-column: 1 / -1; grid-row: 2; }
+  .playback .note { min-height: 3em; }
   .about-hero { grid-template-columns: minmax(0, 1fr); }
   .khead, .krow { grid-template-columns: minmax(0, 1fr) 96px 44px; gap: 10px; }
   .khead .axis { justify-content: flex-end; }

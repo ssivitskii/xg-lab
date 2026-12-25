@@ -1,18 +1,23 @@
 // Режим «Матч»: реальный матч из тестовых турниров, карта ударов, накопленный xG и розыгрыш 10 000 раз.
 import { loadShots, loadTournaments, minuteLabel, type Match, type Shot, type Tournament } from "../model/data";
 import { Simulation, mulberry32 } from "../model/sim";
+import { matchEnd, matchMinute, stateAt } from "../model/timeline";
 import { $, fmt, h, pct, reducedMotion, s, tooltip } from "../ui/dom";
 
 const RUNS = 10_000;
 const DEFAULT = ["euro2024", "3943043"]; // финал Евро-2024
 const TEAM = ["var(--home)", "var(--away)"];
+const MS_PER_MINUTE = 90, GOAL_PAUSE = 600; // 90 минут за ~8 с и остановка на каждом голе
 
 const dateRu = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+
+interface ShotMap { svg: SVGSVGElement; marks: SVGGElement[]; pulse(i: number): void }
+interface RaceChart { node: HTMLElement; show(t: number): void }
 
 export function matchView(root: HTMLElement, args: string[]): () => void {
   let alive = true;
   const tip = tooltip();
-  let stopSim = () => {};
+  let stopSim = () => {}, stopPlay = () => {};
   root.replaceChildren(h("p", { class: "loading", text: "Загружаем матчи…" }));
   (async () => {
     const tournaments = await loadTournaments();
@@ -75,19 +80,85 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
       h("div", { class: "digits", text: `${m.score[0]}:${m.score[1]}` }),
       h("div", { class: "team a" }, m.away, h("span", { class: "swatch", style: `background:${TEAM[1]}` })),
       h("div", { class: "xgline" }, "xG модели ", h("b", { text: `${fmt(m.xg[0])} — ${fmt(m.xg[1])}` }),
-        h("span", { class: "sbline", text: `xG StatsBomb ${fmt(m.sb[0])} — ${fmt(m.sb[1])}` })),
+        h("span", { class: "sbline" })),
       h("div", { class: "meta", text: [t.title, m.stage, dateRu(m.date), ...notes].join(", ") })));
 
+    const map = shotMap(t, m, shots), race = raceChart(m, shots);
     const panels = h("div", { class: "panels" });
     panels.append(
-      h("figure", {}, shotMap(t, m, shots), h("figcaption", { text: `Каждый круг — удар, площадь — xG, заливка — гол. ${m.home} атакует вправо, ${m.away} — влево. Нажмите на удар, чтобы открыть его в «Ударе».` })),
-      h("figure", {}, raceChart(m, shots), h("figcaption", { text: "Накопленный xG по ходу матча; точки — голы. Пенальти посчитаны по xG StatsBomb." })),
+      h("figure", {}, map.svg, h("figcaption", { text: `Каждый круг — удар, площадь — xG, заливка — гол. ${m.home} атакует вправо, ${m.away} — влево. Нажмите на удар, чтобы открыть его в «Ударе».` })),
+      h("figure", {}, race.node, h("figcaption", { text: "Накопленный xG по ходу матча; точки — голы. Пенальти посчитаны по xG StatsBomb." })),
     );
-    box.append(panels, simulation(m, shots), shotTable(t, m, shots));
+    box.append(playback(m, shots, $(box, ".scorebar"), map, race), panels, simulation(m, shots), shotTable(t, m, shots));
     return box;
   }
 
-  function shotMap(t: Tournament, m: Match, shots: Shot[]): SVGSVGElement {
+  /** Ход матча: кнопка и ползунок минут управляют счётом, картой ударов и графиком. Сразу показан конец матча. */
+  function playback(m: Match, shots: Shot[], board: HTMLElement, map: ShotMap, race: RaceChart): HTMLElement {
+    const end = matchEnd(shots), minutes = shots.map(matchMinute);
+    const digits = $(board, ".digits"), xg = $(board, ".xgline b"), sb = $(board, ".sbline");
+    const button = h("button", { class: "btn", type: "button" });
+    const slider = h("input", { type: "range", min: 0, max: end, step: 1, value: end, "aria-label": "Минута матча" });
+    const clock = h("span", { class: "clock", "aria-hidden": "true" });
+    const event = h("p", { class: "note" });
+    let t = end, playing = false, raf = 0, before = 0, hold = 0;
+
+    /** Показывает минуту t; true — если с прошлого показа забит гол. */
+    const show = (live = false): boolean => {
+      const st = stateAt(m, shots, t);
+      let goal = false;
+      minutes.forEach((minute, i) => {
+        const appeared = map.marks[i].classList.contains("later") && minute <= t;
+        map.marks[i].classList.toggle("later", minute > t);
+        if (live && appeared && shots[i].g) { goal = true; map.pulse(i); }
+      });
+      race.show(t);
+      const score = `${st.score[0]}:${st.score[1]}`;
+      if (live && digits.textContent !== score) digits.animate([{ transform: "scale(1.12)" }, { transform: "none" }], { duration: 300, easing: "ease-out" });
+      digits.textContent = score;
+      xg.textContent = `${fmt(st.xg[0])} — ${fmt(st.xg[1])}`;
+      sb.textContent = `xG StatsBomb ${fmt(st.sb[0])} — ${fmt(st.sb[1])}`;
+      slider.value = String(t);
+      slider.style.setProperty("--pos", `${t / end * 100}%`);
+      slider.setAttribute("aria-valuetext", `${Math.ceil(t)}-я минута, счёт ${score}`);
+      clock.textContent = `${Math.ceil(t)}′`; // как в трансляции: 46:30 — это 47-я минута
+      const sh = st.last;
+      event.textContent = t >= end && !playing ? `Ход матча по минутам.${m.own[0] || m.own[1] ? " Минут автоголов в данных нет: они добавятся в конце." : ""}`
+        : sh ? `${minuteLabel(sh.m, sh.p)}′ ${sh.pl} (${sh.t ? m.away : m.home}): ${sh.g ? "гол" : "не гол"}, xG ${fmt(sh.xg)}` : "Матч начался, ударов ещё не было.";
+      return goal;
+    };
+    const setPlaying = (on: boolean) => {
+      playing = on;
+      cancelAnimationFrame(raf);
+      slider.step = on ? "any" : "1"; // при проигрыше ползунок идёт плавно, с клавиатуры — по минуте
+      button.textContent = on ? "Пауза" : t < end ? "Продолжить" : "Проиграть матч";
+    };
+    const frame = (now: number) => {
+      const dt = Math.min(100, now - before); // вкладка была скрыта — продолжаем с того же места
+      before = now;
+      if (hold > 0) hold -= dt;
+      else {
+        t = Math.min(end, t + dt / MS_PER_MINUTE);
+        if (show(true)) hold = GOAL_PAUSE;
+      }
+      if (t >= end && hold <= 0) { setPlaying(false); show(); } else raf = requestAnimationFrame(frame);
+    };
+    button.addEventListener("click", () => {
+      if (playing) { setPlaying(false); return; }
+      if (t >= end) { t = 0; hold = 0; show(); }
+      setPlaying(true);
+      before = performance.now();
+      raf = requestAnimationFrame(frame);
+    });
+    slider.addEventListener("input", () => { t = Number(slider.value); hold = 0; setPlaying(false); show(); });
+    stopPlay = () => cancelAnimationFrame(raf);
+    button.hidden = reducedMotion(); // без анимаций остаётся ползунок
+    setPlaying(false);
+    show();
+    return h("section", { class: "playback", "aria-label": "Ход матча" }, button, slider, clock, event);
+  }
+
+  function shotMap(t: Tournament, m: Match, shots: Shot[]): ShotMap {
     const svg = s("svg", { class: "chart", viewBox: "-2 -2 124 84", role: "img", "aria-label": `Карта ударов: ${shots.length}` });
     for (let i = 0; i < 12; i++) s("rect", { x: i * 10, y: 0, width: 10, height: 80, fill: i % 2 ? "var(--field)" : "var(--field-2)" }, svg);
     const L = { fill: "none", stroke: "var(--field-line)", "stroke-width": 0.35 };
@@ -97,15 +168,17 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
     for (const [x, w] of [[0, 18], [102, 18], [0, 6], [114, 6]]) s("rect", { x, y: w === 18 ? 18 : 30, width: w, height: w === 18 ? 44 : 20, ...L }, svg);
     s("rect", { x: -1.6, y: 36, width: 1.6, height: 8, ...L }, svg);
     s("rect", { x: 120, y: 36, width: 1.6, height: 8, ...L }, svg);
+    const marks: SVGGElement[] = [];
     const order = shots.map((sh, i) => ({ sh, i })).sort((a, b) => b.sh.xg - a.sh.xg); // крупные снизу
     for (const { sh, i } of order) {
       const [x, y] = sh.t ? [120 - sh.x, 80 - sh.y] : [sh.x, sh.y];
       const r = 0.9 + 3.4 * Math.sqrt(sh.xg), team = sh.t ? m.away : m.home;
       const label = `${minuteLabel(sh.m, sh.p)}′, ${sh.pl} (${team}): xG ${fmt(sh.xg)}${sh.pen ? ", пенальти" : ""} — ${sh.g ? "гол" : "не гол"}`;
-      const g = s("g", { tabindex: sh.pen ? -1 : 0, role: sh.pen ? "img" : "link", "aria-label": label, style: sh.pen ? "" : "cursor:pointer" }, svg);
+      const g = s("g", { tabindex: sh.pen ? -1 : 0, role: sh.pen ? "img" : "link", "aria-label": label, class: "shot", style: sh.pen ? "" : "cursor:pointer" }, svg);
+      marks[i] = g;
       s("circle", { cx: x, cy: y, r: Math.max(r, 2.4), fill: "transparent" }, g);
       s("circle", {
-        cx: x, cy: y, r, fill: TEAM[sh.t], "fill-opacity": sh.g ? 1 : 0.28, stroke: sh.g ? "#fff" : TEAM[sh.t],
+        class: "dot", cx: x, cy: y, r, fill: TEAM[sh.t], "fill-opacity": sh.g ? 1 : 0.28, stroke: sh.g ? "#fff" : TEAM[sh.t],
         "stroke-width": sh.g ? 0.5 : 0.35,
       }, g);
       const open = () => { if (!sh.pen) location.hash = `#/udar/${t.key}/${m.id}/${i}`; };
@@ -117,19 +190,25 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
       ], e.clientX, e.clientY));
       g.addEventListener("pointerleave", () => tip.hide());
     }
-    return svg;
+    /** Круг, расходящийся от гола. */
+    const pulse = (i: number) => {
+      const dot = $<SVGCircleElement>(marks[i], ".dot");
+      const ring = s("circle", { class: "ring", cx: dot.getAttribute("cx")!, cy: dot.getAttribute("cy")!, r: dot.getAttribute("r")!,
+        fill: "none", stroke: TEAM[shots[i].t], "stroke-width": 0.5 }, svg);
+      ring.animate([{ transform: "scale(1)", opacity: 0.9 }, { transform: "scale(4)", opacity: 0 }], { duration: 700, easing: "ease-out" })
+        .onfinish = () => ring.remove();
+    };
+    return { svg, marks, pulse };
   }
 
-  function raceChart(m: Match, shots: Shot[]): HTMLElement {
+  function raceChart(m: Match, shots: Shot[]): RaceChart {
     // узкий viewBox — подписи крупнее на экране; на телефоне ещё уже, чтобы текст не мельчал
     const W = matchMedia("(max-width: 640px)").matches ? 360 : 460, H = 300, pad = { l: 34, r: 132, t: 12, b: 28 };
-    const end = shots.some(sh => sh.p >= 3) ? 120 : 90;
-    // компенсированное время прижимаем к концу тайма, чтобы ось шла по порядку ударов
-    const at_ = (sh: Shot) => Math.min(sh.m + 0.5, [0, 45, 90, 105, 120][sh.p] ?? 120);
+    const end = matchEnd(shots);
     const series = [0, 1].map(side => {
       let acc = 0;
       const pts = [{ m: 0, v: 0, goal: false }];
-      for (const sh of shots.filter(x => x.t === side)) { acc += sh.xg; pts.push({ m: at_(sh), v: acc, goal: !!sh.g }); }
+      for (const sh of shots.filter(x => x.t === side)) { acc += sh.xg; pts.push({ m: matchMinute(sh), v: acc, goal: !!sh.g }); }
       return pts;
     });
     const top = Math.max(0.5, Math.ceil(Math.max(...series.map(p => p.at(-1)!.v)) * 2) / 2);
@@ -141,12 +220,15 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
     }
     for (let mm = 0; mm <= end; mm += W < 400 && end > 90 ? 30 : 15) s("text", { x: X(mm), y: H - 8, "text-anchor": "middle" }, svg).textContent = String(mm);
     const labels: { y: number; side: number }[] = [];
+    // линии открываются до текущей минуты прямоугольником отсечения
+    const shown = s("rect", { x: 0, y: -10, height: H + 20 }, s("clipPath", { id: "race-shown" }, svg));
+    const goals: { m: number; dot: SVGElement }[] = [];
     series.forEach((pts, side) => {
       let d = `M ${X(0)} ${Y(0)}`;
       for (const p of pts.slice(1)) d += ` H ${X(p.m)} V ${Y(p.v)}`;
       d += ` H ${X(end)}`;
-      s("path", { d, fill: "none", stroke: TEAM[side], "stroke-width": 2, "stroke-linejoin": "round" }, svg);
-      for (const p of pts.filter(p => p.goal)) s("circle", { cx: X(p.m), cy: Y(p.v), r: 5, fill: TEAM[side], stroke: "var(--paper)", "stroke-width": 2 }, svg);
+      s("path", { d, fill: "none", stroke: TEAM[side], "stroke-width": 2, "stroke-linejoin": "round", "clip-path": "url(#race-shown)" }, svg);
+      for (const p of pts.filter(p => p.goal)) goals.push({ m: p.m, dot: s("circle", { cx: X(p.m), cy: Y(p.v), r: 5, fill: TEAM[side], stroke: "var(--paper)", "stroke-width": 2 }, svg) });
       labels.push({ y: Y(pts.at(-1)!.v), side });
     });
     // подписи у концов линий, разведённые по вертикали; длинное название переносится, иначе вылезает за край
@@ -164,24 +246,35 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
     // верхняя подпись в две строки не должна уходить выше графика
     labels[0].y = Math.max(labels[0].y, 11 + (rows(labels[0].side).length - 1) * 8);
     labels[1].y = Math.max(labels[1].y, labels[0].y + gap);
+    const finals = s("g", {}, svg); // итог у концов линий виден только в конце матча
     for (const { y, side } of labels) {
-      const lines = rows(side), t = s("text", { class: "lbl", x: W - pad.r + 10, y: y + 4 - (lines.length - 1) * 8 }, svg);
+      const lines = rows(side), t = s("text", { class: "lbl", x: W - pad.r + 10, y: y + 4 - (lines.length - 1) * 8 }, finals);
       lines.forEach((line, i) => { s("tspan", { x: W - pad.r + 10, dy: i ? 16 : 0 }, t).textContent = line; });
     }
+    const playhead = s("line", { y1: pad.t, y2: H - pad.b, stroke: "var(--ink)", "stroke-width": 1 }, svg);
+    let now = end;
+    const show = (t: number) => {
+      now = t;
+      shown.setAttribute("width", String(t < end ? X(t) : W));
+      for (const g of goals) g.dot.setAttribute("visibility", g.m <= t ? "visible" : "hidden");
+      finals.setAttribute("visibility", t < end ? "hidden" : "visible");
+      playhead.setAttribute("visibility", t < end ? "visible" : "hidden");
+      playhead.setAttribute("x1", String(X(t))); playhead.setAttribute("x2", String(X(t)));
+    };
     // подсказка с перекрестием
     const cross = s("line", { y1: pad.t, y2: H - pad.b, stroke: "var(--muted)", "stroke-dasharray": "3 3", opacity: 0 }, svg);
     const hit = s("rect", { x: pad.l, y: pad.t, width: W - pad.l - pad.r, height: H - pad.t - pad.b, fill: "transparent" }, svg);
     const at = (pts: { m: number; v: number }[], mm: number) => pts.filter(p => p.m <= mm).at(-1)!.v;
     hit.addEventListener("pointermove", e => {
-      const box = svg.getBoundingClientRect(), mm = Math.max(0, Math.min(end, ((e.clientX - box.left) / box.width * W - pad.l) / (W - pad.l - pad.r) * end));
+      const box = svg.getBoundingClientRect(), mm = Math.max(0, Math.min(now, ((e.clientX - box.left) / box.width * W - pad.l) / (W - pad.l - pad.r) * end));
       cross.setAttribute("x1", String(X(mm))); cross.setAttribute("x2", String(X(mm))); cross.setAttribute("opacity", "1");
-      tip.show([h("b", { text: `${Math.floor(mm)}-я минута` }), h("br"), `${m.home}: xG ${fmt(at(series[0], mm))}`, h("br"), `${m.away}: xG ${fmt(at(series[1], mm))}`], e.clientX, e.clientY);
+      tip.show([h("b", { text: `${Math.ceil(mm)}-я минута` }), h("br"), `${m.home}: xG ${fmt(at(series[0], mm))}`, h("br"), `${m.away}: xG ${fmt(at(series[1], mm))}`], e.clientX, e.clientY);
     });
     hit.addEventListener("pointerleave", () => { cross.setAttribute("opacity", "0"); tip.hide(); });
     const legend = h("div", { class: "chart-legend" },
       h("span", {}, h("span", { class: "swatch", style: `background:${TEAM[0]};margin-left:0` }), m.home),
       h("span", {}, h("span", { class: "swatch", style: `background:${TEAM[1]};margin-left:0` }), m.away));
-    return h("div", {}, legend, svg as unknown as Node);
+    return { node: h("div", {}, legend, svg as unknown as Node), show };
   }
 
   function simulation(m: Match, shots: Shot[]): HTMLElement {
@@ -257,5 +350,5 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
         h("tbody", {}, ...rows))));
   }
 
-  return () => { alive = false; stopSim(); tip.remove(); };
+  return () => { alive = false; stopSim(); stopPlay(); tip.remove(); };
 }
