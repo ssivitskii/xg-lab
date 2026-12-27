@@ -1,3 +1,8 @@
+<p><picture>
+  <source media="(max-width: 600px)" srcset="docs/cover-mobile.svg">
+  <img src="docs/cover.svg" width="100%" alt="xG Lab: how likely is this shot to go in? Shots at Euro 2024 sized by goal probability, goals in white. Data: StatsBomb.">
+</picture></p>
+
 # xG Lab: вероятность гола по ситуации удара
 
 [![CI](https://github.com/ssivitskii/xg-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/ssivitskii/xg-lab/actions/workflows/ci.yml)
