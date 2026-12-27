@@ -1,4 +1,5 @@
 // Вид на ворота глазами бьющего: перспектива из точки удара на высоте глаз.
+import { L } from "../i18n";
 import { distance, GOAL_X, inCone, POST_HIGH, POST_LOW, type Player, type Scene } from "../model/xg";
 import { fmt, s } from "./dom";
 
@@ -104,7 +105,10 @@ export function eyesView(svg: SVGSVGElement) {
         return { g, depth };
       });
     const opp = scene.players.filter(p => !p.mate), gk = opp.find(p => p.gk), inside = opp.filter(p => !p.gk && inCone([p.x, p.y], scene.shooter)).length;
-    svg.setAttribute("aria-label", `Ворота глазами бьющего: до них ${fmt(distance(...scene.shooter), 1)} ярда, защитников в створе: ${inside}, ${!gk ? "вратаря нет" : cam.project(gk.x, gk.y) ? "вратарь впереди" : "вратарь за спиной"}`);
+    const far = fmt(distance(...scene.shooter), 1), ahead = gk && cam.project(gk.x, gk.y);
+    svg.setAttribute("aria-label", L(
+      `The goal as the shooter sees it: ${far} yards away, defenders in the way: ${inside}, ${!gk ? "no goalkeeper" : ahead ? "goalkeeper in front" : "goalkeeper behind"}`,
+      `Ворота глазами бьющего: до них ${far} ярда, защитников в створе: ${inside}, ${!gk ? "вратаря нет" : ahead ? "вратарь впереди" : "вратарь за спиной"}`));
   }
 
   /** Мяч в точке поля на высоте z; игроки ближе него его закрывают. */

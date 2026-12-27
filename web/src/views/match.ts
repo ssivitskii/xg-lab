@@ -1,4 +1,5 @@
 // Режим «Матч»: реальный матч из тестовых турниров, карта ударов, накопленный xG и розыгрыш 10 000 раз.
+import { int, L, longDate, pair, score as asScore, versus } from "../i18n";
 import { loadShots, loadTournaments, minuteLabel, type Match, type Shot, type Tournament } from "../model/data";
 import { Simulation, mulberry32 } from "../model/sim";
 import { matchEnd, matchMinute, stateAt } from "../model/timeline";
@@ -9,7 +10,7 @@ const DEFAULT = ["euro2024", "3943043"]; // финал Евро-2024
 const TEAM = ["var(--home)", "var(--away)"];
 const MS_PER_MINUTE = 90, GOAL_PAUSE = 600; // 90 минут за ~8 с и остановка на каждом голе
 
-const dateRu = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+const result = (m: Match) => asScore(m.score.join(":"));
 
 interface ShotMap { svg: SVGSVGElement; marks: SVGGElement[]; pulse(i: number): void }
 interface RaceChart { node: HTMLElement; show(t: number): void }
@@ -18,7 +19,7 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
   let alive = true;
   const tip = tooltip();
   let stopSim = () => {}, stopPlay = () => {};
-  root.replaceChildren(h("p", { class: "loading", text: "Загружаем матчи…" }));
+  root.replaceChildren(h("p", { class: "loading", text: L("Loading matches…", "Загружаем матчи…") }));
   (async () => {
     const tournaments = await loadTournaments();
     const t = tournaments.find(x => x.key === args[0]) ?? tournaments.find(x => x.key === DEFAULT[0])!;
@@ -28,22 +29,23 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
     root.replaceChildren();
     const layout = h("div", { class: "match-layout" });
     root.append(
-      h("h1", { text: "Кто заслуживал победы?" }),
-      h("p", { class: "lede", text: "Реальные матчи турниров сборных 2021–2025: где били, насколько опасно и чем закончился бы матч, если сыграть его заново 10 000 раз." }),
+      h("h1", { text: L("Who deserved to win?", "Кто заслуживал победы?") }),
+      h("p", { class: "lede", text: L("Real matches from international tournaments, 2021–2025: where the shots came from, how dangerous they were, and how the match would end if you played it again 10,000 times.",
+        "Реальные матчи турниров сборных 2021–2025: где били, насколько опасно и чем закончился бы матч, если сыграть его заново 10 000 раз.") }),
       layout,
     );
     layout.append(picker(tournaments, t, match), detail(t, match, shots));
     const list = $(layout, ".mlist"), row = $(list, '.mrow[aria-current="true"]');
     if (row) list.scrollTop = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2; // без прокрутки окна
   })().catch(err => {
-    if (alive) root.replaceChildren(h("p", { class: "error", text: `Не удалось загрузить матчи: ${err.message}. Обновите страницу.` }));
+    if (alive) root.replaceChildren(h("p", { class: "error", text: L(`The matches did not load: ${err.message}. Refresh the page.`, `Не удалось загрузить матчи: ${err.message}. Обновите страницу.`) }));
   });
 
   // ---------- список матчей ----------
   function picker(tournaments: Tournament[], t: Tournament, current: Match): HTMLElement {
-    const select = h("select", { "aria-label": "Турнир" },
+    const select = h("select", { "aria-label": L("Tournament", "Турнир") },
       ...tournaments.map(x => h("option", { value: x.key, ...(x.key === t.key ? { selected: "" } : {}) }, x.title)));
-    const search = h("input", { type: "search", placeholder: "Команда", "aria-label": "Найти матч по команде" });
+    const search = h("input", { type: "search", placeholder: L("Team", "Команда"), "aria-label": L("Find a match by team", "Найти матч по команде") });
     const list = h("div", { class: "mlist" });
     const fill = () => {
       const q = search.value.trim().toLowerCase();
@@ -54,11 +56,11 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
         const st = m.stage.split(",")[0];
         if (st !== stage) { stage = st; list.append(h("h3", { text: st })); }
         list.append(h("a", { class: "mrow", href: `#/match/${t.key}/${m.id}`, "aria-current": String(m.id === current.id) },
-          h("span", { text: `${m.home} — ${m.away}` }),
-          h("span", { class: "sc", text: `${m.score[0]}:${m.score[1]}${m.pens ? "*" : ""}` }),
-          h("small", { text: `xG ${fmt(m.xg[0], 1)} — ${fmt(m.xg[1], 1)}` })));
+          h("span", { text: versus(m.home, m.away) }),
+          h("span", { class: "sc", text: `${result(m)}${m.pens ? "*" : ""}` }),
+          h("small", { text: `xG ${pair(fmt(m.xg[0], 1), fmt(m.xg[1], 1))}` })));
       }
-      if (!list.children.length) list.append(h("p", { class: "muted", text: "Таких матчей в турнире нет." }));
+      if (!list.children.length) list.append(h("p", { class: "muted", text: L("No such matches in this tournament.", "Таких матчей в турнире нет.") }));
     };
     select.addEventListener("change", () => {
       const next = tournaments.find(x => x.key === select.value)!;
@@ -73,21 +75,24 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
   function detail(t: Tournament, m: Match, shots: Shot[]): HTMLElement {
     const box = h("div");
     const notes: string[] = [];
-    if (m.pens) notes.push(`по пенальти ${m.pens[0]}:${m.pens[1]}`);
-    if (m.own[0] || m.own[1]) notes.push(`автоголы: ${[m.own[0] && `${m.own[0]} в пользу ${m.home}`, m.own[1] && `${m.own[1]} в пользу ${m.away}`].filter(Boolean).join(", ")}`);
-    box.append(h("section", { class: "board scorebar", "aria-label": "Счёт и xG" },
+    if (m.pens) notes.push(L(`${m.pens[0]}–${m.pens[1]} on penalties`, `по пенальти ${m.pens[0]}:${m.pens[1]}`));
+    if (m.own[0] || m.own[1]) notes.push(`${L("own goals", "автоголы")}: ${[m.own[0] && `${m.own[0]} ${L("in favour of", "в пользу")} ${m.home}`, m.own[1] && `${m.own[1]} ${L("in favour of", "в пользу")} ${m.away}`].filter(Boolean).join(", ")}`);
+    box.append(h("section", { class: "board scorebar", "aria-label": L("Score and xG", "Счёт и xG") },
       h("div", { class: "team h" }, h("span", { class: "swatch", style: `background:${TEAM[0]}` }), m.home),
-      h("div", { class: "digits", text: `${m.score[0]}:${m.score[1]}` }),
+      h("div", { class: "digits", text: result(m) }),
       h("div", { class: "team a" }, m.away, h("span", { class: "swatch", style: `background:${TEAM[1]}` })),
-      h("div", { class: "xgline" }, "xG модели ", h("b", { text: `${fmt(m.xg[0])} — ${fmt(m.xg[1])}` }),
+      h("div", { class: "xgline" }, L("Model xG ", "xG модели "), h("b", { text: pair(fmt(m.xg[0]), fmt(m.xg[1])) }),
         h("span", { class: "sbline" })),
-      h("div", { class: "meta", text: [t.title, m.stage, dateRu(m.date), ...notes].join(", ") })));
+      h("div", { class: "meta", text: [t.title, m.stage, longDate(m.date), ...notes].join(", ") })));
 
     const map = shotMap(t, m, shots), race = raceChart(m, shots);
     const panels = h("div", { class: "panels" });
     panels.append(
-      h("figure", {}, map.svg, h("figcaption", { text: `Каждый круг — удар, площадь — xG, заливка — гол. ${m.home} атакует вправо, ${m.away} — влево. Нажмите на удар, чтобы открыть его в «Ударе».` })),
-      h("figure", {}, race.node, h("figcaption", { text: "Накопленный xG по ходу матча; точки — голы. Пенальти посчитаны по xG StatsBomb." })),
+      h("figure", {}, map.svg, h("figcaption", { text: L(
+        `Each circle is a shot, its area is xG, and a filled one is a goal. ${m.home} attack to the right, ${m.away} to the left. Click a shot to open it in the Shot section.`,
+        `Каждый круг — удар, площадь — xG, заливка — гол. ${m.home} атакует вправо, ${m.away} — влево. Нажмите на удар, чтобы открыть его в «Ударе».`) })),
+      h("figure", {}, race.node, h("figcaption", { text: L("Cumulative xG over the match; dots are goals. Penalties use StatsBomb xG.",
+        "Накопленный xG по ходу матча; точки — голы. Пенальти посчитаны по xG StatsBomb.") })),
     );
     box.append(playback(m, shots, $(box, ".scorebar"), map, race), panels, simulation(m, shots), shotTable(t, m, shots));
     return box;
@@ -98,7 +103,7 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
     const end = matchEnd(shots), minutes = shots.map(matchMinute);
     const digits = $(board, ".digits"), xg = $(board, ".xgline b"), sb = $(board, ".sbline");
     const button = h("button", { class: "btn", type: "button" });
-    const slider = h("input", { type: "range", min: 0, max: end, step: 1, value: end, "aria-label": "Минута матча" });
+    const slider = h("input", { type: "range", min: 0, max: end, step: 1, value: end, "aria-label": L("Match minute", "Минута матча") });
     const clock = h("span", { class: "clock", "aria-hidden": "true" });
     const event = h("p", { class: "note" });
     let t = end, playing = false, raf = 0, before = 0, hold = 0;
@@ -113,25 +118,26 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
         if (live && appeared && shots[i].g) { goal = true; map.pulse(i); }
       });
       race.show(t);
-      const score = `${st.score[0]}:${st.score[1]}`;
+      const score = asScore(st.score.join(":"));
       if (live && digits.textContent !== score) digits.animate([{ transform: "scale(1.12)" }, { transform: "none" }], { duration: 300, easing: "ease-out" });
       digits.textContent = score;
-      xg.textContent = `${fmt(st.xg[0])} — ${fmt(st.xg[1])}`;
-      sb.textContent = `xG StatsBomb ${fmt(st.sb[0])} — ${fmt(st.sb[1])}`;
+      xg.textContent = pair(fmt(st.xg[0]), fmt(st.xg[1]));
+      sb.textContent = `${L("StatsBomb xG", "xG StatsBomb")} ${pair(fmt(st.sb[0]), fmt(st.sb[1]))}`;
       slider.value = String(t);
       slider.style.setProperty("--pos", `${t / end * 100}%`);
-      slider.setAttribute("aria-valuetext", `${Math.ceil(t)}-я минута, счёт ${score}`);
+      slider.setAttribute("aria-valuetext", L(`minute ${Math.ceil(t)}, score ${score}`, `${Math.ceil(t)}-я минута, счёт ${score}`));
       clock.textContent = `${Math.ceil(t)}′`; // как в трансляции: 46:30 — это 47-я минута
       const sh = st.last;
-      event.textContent = t >= end && !playing ? `Ход матча по минутам.${m.own[0] || m.own[1] ? " Минут автоголов в данных нет: они добавятся в конце." : ""}`
-        : sh ? `${minuteLabel(sh.m, sh.p)}′ ${sh.pl} (${sh.t ? m.away : m.home}): ${sh.g ? "гол" : "не гол"}, xG ${fmt(sh.xg)}` : "Матч начался, ударов ещё не было.";
+      event.textContent = t >= end && !playing ? L("The match minute by minute.", "Ход матча по минутам.")
+          + (m.own[0] || m.own[1] ? L(" The data has no times for own goals, so they are added at the end.", " Минут автоголов в данных нет: они добавятся в конце.") : "")
+        : sh ? `${minuteLabel(sh.m, sh.p)}′ ${sh.pl} (${sh.t ? m.away : m.home}): ${sh.g ? L("goal", "гол") : L("no goal", "не гол")}, xG ${fmt(sh.xg)}` : L("The match has started, no shots yet.", "Матч начался, ударов ещё не было.");
       return goal;
     };
     const setPlaying = (on: boolean) => {
       playing = on;
       cancelAnimationFrame(raf);
       slider.step = on ? "any" : "1"; // при проигрыше ползунок идёт плавно, с клавиатуры — по минуте
-      button.textContent = on ? "Пауза" : t < end ? "Продолжить" : "Проиграть матч";
+      button.textContent = on ? L("Pause", "Пауза") : t < end ? L("Resume", "Продолжить") : L("Play the match", "Проиграть матч");
     };
     const frame = (now: number) => {
       const dt = Math.min(100, now - before); // вкладка была скрыта — продолжаем с того же места
@@ -155,25 +161,25 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
     button.hidden = reducedMotion(); // без анимаций остаётся ползунок
     setPlaying(false);
     show();
-    return h("section", { class: "playback", "aria-label": "Ход матча" }, button, slider, clock, event);
+    return h("section", { class: "playback", "aria-label": L("Match playback", "Ход матча") }, button, slider, clock, event);
   }
 
   function shotMap(t: Tournament, m: Match, shots: Shot[]): ShotMap {
-    const svg = s("svg", { class: "chart", viewBox: "-2 -2 124 84", role: "img", "aria-label": `Карта ударов: ${shots.length}` });
+    const svg = s("svg", { class: "chart", viewBox: "-2 -2 124 84", role: "img", "aria-label": L(`Shot map, shots: ${shots.length}`, `Карта ударов: ${shots.length}`) });
     for (let i = 0; i < 12; i++) s("rect", { x: i * 10, y: 0, width: 10, height: 80, fill: i % 2 ? "var(--field)" : "var(--field-2)" }, svg);
-    const L = { fill: "none", stroke: "var(--field-line)", "stroke-width": 0.35 };
-    s("rect", { x: 0, y: 0, width: 120, height: 80, ...L }, svg);
-    s("path", { d: "M 60 0 V 80", ...L }, svg);
-    s("circle", { cx: 60, cy: 40, r: 10, ...L }, svg);
-    for (const [x, w] of [[0, 18], [102, 18], [0, 6], [114, 6]]) s("rect", { x, y: w === 18 ? 18 : 30, width: w, height: w === 18 ? 44 : 20, ...L }, svg);
-    s("rect", { x: -1.6, y: 36, width: 1.6, height: 8, ...L }, svg);
-    s("rect", { x: 120, y: 36, width: 1.6, height: 8, ...L }, svg);
+    const pitchLine = { fill: "none", stroke: "var(--field-line)", "stroke-width": 0.35 };
+    s("rect", { x: 0, y: 0, width: 120, height: 80, ...pitchLine }, svg);
+    s("path", { d: "M 60 0 V 80", ...pitchLine }, svg);
+    s("circle", { cx: 60, cy: 40, r: 10, ...pitchLine }, svg);
+    for (const [x, w] of [[0, 18], [102, 18], [0, 6], [114, 6]]) s("rect", { x, y: w === 18 ? 18 : 30, width: w, height: w === 18 ? 44 : 20, ...pitchLine }, svg);
+    s("rect", { x: -1.6, y: 36, width: 1.6, height: 8, ...pitchLine }, svg);
+    s("rect", { x: 120, y: 36, width: 1.6, height: 8, ...pitchLine }, svg);
     const marks: SVGGElement[] = [];
     const order = shots.map((sh, i) => ({ sh, i })).sort((a, b) => b.sh.xg - a.sh.xg); // крупные снизу
     for (const { sh, i } of order) {
       const [x, y] = sh.t ? [120 - sh.x, 80 - sh.y] : [sh.x, sh.y];
       const r = 0.9 + 3.4 * Math.sqrt(sh.xg), team = sh.t ? m.away : m.home;
-      const label = `${minuteLabel(sh.m, sh.p)}′, ${sh.pl} (${team}): xG ${fmt(sh.xg)}${sh.pen ? ", пенальти" : ""} — ${sh.g ? "гол" : "не гол"}`;
+      const label = `${minuteLabel(sh.m, sh.p)}′, ${sh.pl} (${team}): xG ${fmt(sh.xg)}${sh.pen ? L(", penalty", ", пенальти") : ""}${L(",", " —")} ${sh.g ? L("goal", "гол") : L("no goal", "не гол")}`;
       const g = s("g", { tabindex: sh.pen ? -1 : 0, role: sh.pen ? "img" : "link", "aria-label": label, class: "shot", style: sh.pen ? "" : "cursor:pointer" }, svg);
       marks[i] = g;
       s("circle", { cx: x, cy: y, r: Math.max(r, 2.4), fill: "transparent" }, g);
@@ -185,8 +191,8 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
       g.addEventListener("click", open);
       g.addEventListener("keydown", e => { if (e.key === "Enter") open(); });
       g.addEventListener("pointerenter", e => tip.show([
-        h("b", { text: `${sh.pl}` }), h("br"), `${team}, ${minuteLabel(sh.m, sh.p)}′${sh.pen ? ", пенальти" : ""}`, h("br"),
-        `xG модели ${fmt(sh.xg)}, StatsBomb ${fmt(sh.sb)}`, h("br"), sh.g ? "Гол" : "Не гол",
+        h("b", { text: `${sh.pl}` }), h("br"), `${team}, ${minuteLabel(sh.m, sh.p)}′${sh.pen ? L(", penalty", ", пенальти") : ""}`, h("br"),
+        L(`Model xG ${fmt(sh.xg)}, StatsBomb ${fmt(sh.sb)}`, `xG модели ${fmt(sh.xg)}, StatsBomb ${fmt(sh.sb)}`), h("br"), sh.g ? L("Goal", "Гол") : L("No goal", "Не гол"),
       ], e.clientX, e.clientY));
       g.addEventListener("pointerleave", () => tip.hide());
     }
@@ -213,7 +219,7 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
     });
     const top = Math.max(0.5, Math.ceil(Math.max(...series.map(p => p.at(-1)!.v)) * 2) / 2);
     const X = (mm: number) => pad.l + (mm / end) * (W - pad.l - pad.r), Y = (v: number) => H - pad.b - (v / top) * (H - pad.t - pad.b);
-    const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Накопленный xG: ${m.home} ${fmt(m.xg[0])}, ${m.away} ${fmt(m.xg[1])}` });
+    const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${L("Cumulative xG", "Накопленный xG")}: ${m.home} ${fmt(m.xg[0])}, ${m.away} ${fmt(m.xg[1])}` });
     for (let v = 0; v <= top + 1e-9; v += top > 2 ? 1 : 0.5) {
       s("line", { x1: pad.l, x2: W - pad.r, y1: Y(v), y2: Y(v), stroke: "var(--hair)" }, svg);
       s("text", { x: pad.l - 8, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = fmt(v, 1);
@@ -268,7 +274,7 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
     hit.addEventListener("pointermove", e => {
       const box = svg.getBoundingClientRect(), mm = Math.max(0, Math.min(now, ((e.clientX - box.left) / box.width * W - pad.l) / (W - pad.l - pad.r) * end));
       cross.setAttribute("x1", String(X(mm))); cross.setAttribute("x2", String(X(mm))); cross.setAttribute("opacity", "1");
-      tip.show([h("b", { text: `${Math.ceil(mm)}-я минута` }), h("br"), `${m.home}: xG ${fmt(at(series[0], mm))}`, h("br"), `${m.away}: xG ${fmt(at(series[1], mm))}`], e.clientX, e.clientY);
+      tip.show([h("b", { text: L(`Minute ${Math.ceil(mm)}`, `${Math.ceil(mm)}-я минута`) }), h("br"), `${m.home}: xG ${fmt(at(series[0], mm))}`, h("br"), `${m.away}: xG ${fmt(at(series[1], mm))}`], e.clientX, e.clientY);
     });
     hit.addEventListener("pointerleave", () => { cross.setAttribute("opacity", "0"); tip.hide(); });
     const legend = h("div", { class: "chart-legend" },
@@ -280,36 +286,40 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
   function simulation(m: Match, shots: Shot[]): HTMLElement {
     const home = shots.filter(x => x.t === 0).map(x => x.xg), away = shots.filter(x => x.t === 1).map(x => x.xg);
     const real = `${m.score[0] - m.own[0]}:${m.score[1] - m.own[1]}`;
-    const button = h("button", { class: "btn primary", text: `Сыграть ${RUNS.toLocaleString("ru-RU")} раз` });
+    const button = h("button", { class: "btn primary", text: L(`Play it ${int(RUNS)} times`, `Сыграть ${int(RUNS)} раз`) });
     const counter = h("span", { class: "muted", "aria-live": "polite" });
     const bar = h("div", { class: "outcome", role: "img" });
     const legend = h("div", { class: "outcome-legend" });
     const scores = h("div", { class: "scores", "aria-hidden": "true" });
     const verdict = h("p", { class: "note" });
     const section = h("section", { class: "simulate" },
-      h("div", { class: "sim-head" }, h("h2", { text: `Если сыграть этот матч ${RUNS.toLocaleString("ru-RU")} раз` }), button, counter),
-      h("p", { class: "note", text: "Каждый удар заново забивается с вероятностью своего xG. Так видно, кто создал больше и насколько повезло с реализацией. Автоголы и серия пенальти в розыгрыш не входят." }),
+      h("div", { class: "sim-head" }, h("h2", { text: L(`If you played this match ${int(RUNS)} times`, `Если сыграть этот матч ${int(RUNS)} раз`) }), button, counter),
+      h("p", { class: "note", text: L("Every shot is taken again and goes in with the probability of its xG. This shows who created more and how lucky the finishing was. Own goals and penalty shoot-outs are left out.",
+        "Каждый удар заново забивается с вероятностью своего xG. Так видно, кто создал больше и насколько повезло с реализацией. Автоголы и серия пенальти в розыгрыш не входят.") }),
       bar, legend, scores, verdict);
 
     const draw = (sim: Simulation) => {
       const o = sim.outcome();
       bar.replaceChildren(...([["home", TEAM[0]], ["draw", "var(--draw)"], ["away", TEAM[1]]] as const)
         .map(([k, c]) => h("div", { style: `flex:0 0 calc(${(o[k] * 100).toFixed(2)}% - 2px);background:${c}` })));
-      bar.setAttribute("aria-label", `Победа ${m.home} ${pct(o.home)}, ничья ${pct(o.draw)}, победа ${m.away} ${pct(o.away)}`);
+      bar.setAttribute("aria-label", L(`${m.home} win ${pct(o.home)}, draw ${pct(o.draw)}, ${m.away} win ${pct(o.away)}`,
+        `Победа ${m.home} ${pct(o.home)}, ничья ${pct(o.draw)}, победа ${m.away} ${pct(o.away)}`));
       legend.replaceChildren(
-        h("span", {}, h("span", { class: "swatch", style: `background:${TEAM[0]};margin-left:0` }), `Победа: ${m.home} — ${pct(o.home)}`),
-        h("span", {}, h("span", { class: "swatch", style: "background:var(--draw);margin-left:0" }), `Ничья — ${pct(o.draw)}`),
-        h("span", {}, h("span", { class: "swatch", style: `background:${TEAM[1]};margin-left:0` }), `Победа: ${m.away} — ${pct(o.away)}`));
+        h("span", {}, h("span", { class: "swatch", style: `background:${TEAM[0]};margin-left:0` }), L(`${m.home} win: ${pct(o.home)}`, `Победа: ${m.home} — ${pct(o.home)}`)),
+        h("span", {}, h("span", { class: "swatch", style: "background:var(--draw);margin-left:0" }), L(`Draw: ${pct(o.draw)}`, `Ничья — ${pct(o.draw)}`)),
+        h("span", {}, h("span", { class: "swatch", style: `background:${TEAM[1]};margin-left:0` }), L(`${m.away} win: ${pct(o.away)}`, `Победа: ${m.away} — ${pct(o.away)}`)));
       const top = sim.topScores(8);
       if (!top.some(x => x.score === real)) top[top.length - 1] = { score: real, share: (sim.scores.get(real) ?? 0) / Math.max(sim.runs, 1) };
       const max = Math.max(...top.map(x => x.share), 0.01);
       scores.replaceChildren(...top.map(x => h("div", { class: x.score === real ? "real" : "" },
-        h("b", { text: pct(x.share) }), h("i", { style: `height:${(x.share / max) * 100}px` }), h("span", { text: x.score }))));
-      counter.textContent = `${sim.runs.toLocaleString("ru-RU")} из ${RUNS.toLocaleString("ru-RU")}`;
+        h("b", { text: pct(x.share) }), h("i", { style: `height:${(x.share / max) * 100}px` }), h("span", { text: asScore(x.score) }))));
+      counter.textContent = L(`${int(sim.runs)} of ${int(RUNS)}`, `${int(sim.runs)} из ${int(RUNS)}`);
       const share = (sim.scores.get(real) ?? 0) / Math.max(sim.runs, 1);
       const fav = o.home > o.away ? m.home : m.away, favP = Math.max(o.home, o.away);
-      verdict.textContent = `Счёт без автоголов ${real} выпал в ${pct(share)} розыгрышей. ` +
-        (Math.abs(o.home - o.away) < 0.1 ? "По моментам матч был равным." : `По моментам сильнее была команда ${fav}: она побеждает в ${pct(favP)} розыгрышей.`);
+      const even = Math.abs(o.home - o.away) < 0.1;
+      verdict.textContent = L(
+        `The real score without own goals, ${asScore(real)}, came up in ${pct(share)} of replays. ${even ? "On chances, the match was even." : `On chances, ${fav} were the stronger side: they win ${pct(favP)} of replays.`}`,
+        `Счёт без автоголов ${real} выпал в ${pct(share)} розыгрышей. ${even ? "По моментам матч был равным." : `По моментам сильнее была команда ${fav}: она побеждает в ${pct(favP)} розыгрышей.`}`);
     };
 
     const run = () => {
@@ -322,7 +332,7 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
       const tick = () => {
         if (stopped) return;
         sim.run(250); draw(sim);
-        if (sim.runs < RUNS) requestAnimationFrame(tick); else { button.disabled = false; button.textContent = "Сыграть ещё раз"; }
+        if (sim.runs < RUNS) requestAnimationFrame(tick); else { button.disabled = false; button.textContent = L("Play again", "Сыграть ещё раз"); }
       };
       requestAnimationFrame(tick);
     };
@@ -338,15 +348,15 @@ export function matchView(root: HTMLElement, args: string[]): () => void {
     const rows = shots.map((sh, i) => h("tr", { class: sh.g ? "goal" : "" },
       h("td", { class: "n", text: `${minuteLabel(sh.m, sh.p)}′` }),
       h("td", {}, h("span", { class: "swatch", style: `background:${TEAM[sh.t]};margin-left:0` }), sh.t ? m.away : m.home),
-      h("td", { text: sh.pl + (sh.pen ? " (пенальти)" : "") }),
+      h("td", { text: sh.pl + (sh.pen ? L(" (penalty)", " (пенальти)") : "") }),
       h("td", { class: "n", text: fmt(sh.xg) }),
       h("td", { class: "n", text: fmt(sh.sb) }),
-      h("td", { text: sh.g ? "гол" : "—" }),
-      h("td", {}, sh.pen ? "" : h("a", { href: `#/udar/${t.key}/${m.id}/${i}`, text: "Открыть" }))));
+      h("td", { text: sh.g ? L("goal", "гол") : "—" }),
+      h("td", {}, sh.pen ? "" : h("a", { href: `#/udar/${t.key}/${m.id}/${i}`, text: L("Open", "Открыть") }))));
     return h("details", { class: "all-shots" },
-      h("summary", { text: `Все удары матча: ${shots.length}` }),
+      h("summary", { text: L(`All shots of the match: ${shots.length}`, `Все удары матча: ${shots.length}`) }),
       h("div", { class: "scroll-x" }, h("table", { class: "shots-table" },
-        h("thead", {}, h("tr", {}, ...["Минута", "Команда", "Игрок", "xG", "StatsBomb", "Исход", ""].map((c, i) => h("th", { class: i === 0 || i === 3 || i === 4 ? "n" : "", text: c })))),
+        h("thead", {}, h("tr", {}, ...[L("Minute", "Минута"), L("Team", "Команда"), L("Player", "Игрок"), "xG", "StatsBomb", L("Outcome", "Исход"), ""].map((c, i) => h("th", { class: i === 0 || i === 3 || i === 4 ? "n" : "", text: c })))),
         h("tbody", {}, ...rows))));
   }
 

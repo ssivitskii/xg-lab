@@ -1,4 +1,5 @@
 // Небольшие помощники для DOM и SVG.
+import { dec } from "../i18n";
 
 const NS = "http://www.w3.org/2000/svg";
 type Attrs = Record<string, string | number>;
@@ -22,8 +23,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
 
 export const $ = <T extends Element = HTMLElement>(root: ParentNode, sel: string) => root.querySelector(sel) as T;
 
-/** Число в русском формате: 0,14. */
-export const fmt = (v: number, digits = 2) => v.toFixed(digits).replace(".", ",");
+/** Число с десятичным знаком языка интерфейса: 0.14 или 0,14. */
+export const fmt = (v: number, digits = 2) => dec(v.toFixed(digits));
 export const fmtDelta = (v: number) => (v > 0 ? "+" : v < 0 ? "−" : "±") + fmt(Math.abs(v));
 export const pct = (v: number) => `${Math.round(v * 100)}%`;
 

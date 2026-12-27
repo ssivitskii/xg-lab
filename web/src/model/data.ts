@@ -1,4 +1,6 @@
 // Данные из public/data (src/export_web.py) и их загрузка.
+import { L } from "../i18n";
+import { named, stageName } from "../ui/names";
 import type { Model, Scene } from "./xg";
 
 export interface Match {
@@ -30,17 +32,22 @@ const cache = new Map<string, Promise<unknown>>();
 export function load<T>(path: string): Promise<T> {
   if (!cache.has(path)) {
     cache.set(path, fetch(`data/${path}?v=${__DATA_VERSION__}`).then(r => {
-      if (!r.ok) throw new Error(`Не удалось загрузить ${path}: ${r.status}`);
+      if (!r.ok) throw new Error(L(`could not load ${path} (${r.status})`, `Не удалось загрузить ${path}: ${r.status}`));
       return r.json();
     }));
   }
   return cache.get(path) as Promise<T>;
 }
 
-export const loadModel = () => load<Model>("model.json");
-export const loadTournaments = () => load<Tournament[]>("matches.json");
-export const loadKeepers = () => load<KeeperGroup[]>("keepers.json");
-export const loadSkill = () => load<Skill>("skill.json");
+// названия команд, турниров и стадий — на языке интерфейса
+export const loadModel = () => load<Model>("model.json").then(m => (
+  { ...m, examples: m.examples.map(e => ({ ...e, name: named(e.name), team: named(e.team) })) }));
+export const loadTournaments = () => load<Tournament[]>("matches.json").then(ts => ts.map(t => ({
+  ...t, title: named(t.title), matches: t.matches.map(m => ({ ...m, home: named(m.home), away: named(m.away), stage: stageName(m.stage) })) })));
+export const loadKeepers = () => load<KeeperGroup[]>("keepers.json").then(gs => gs.map(g => (
+  { ...g, title: named(g.title), keepers: g.keepers.map(k => ({ ...k, team: named(k.team) })) })));
+export const loadSkill = () => load<Skill>("skill.json").then(s => (
+  { ...s, metrics: s.metrics.map(m => ({ ...m, title: named(m.title) })) }));
 export const loadShots = (key: string) => load<Record<string, Shot[]>>(`shots/${key}.json`);
 
 /** Сцена для модели из записи удара. */

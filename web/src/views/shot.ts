@@ -1,4 +1,5 @@
 // Режим «Удар»: расстановка на половине поля, xG сети, розыгрыш удара.
+import { L, versus } from "../i18n";
 import { loadModel, loadShots, loadTournaments, minuteLabel, shotScene } from "../model/data";
 import { angle, attentionXg, distance, geoXg, inCone, influence, POST_HIGH, POST_LOW, type Model, type Scene } from "../model/xg";
 import { $, fmt, fmtDelta, h, pct, reducedMotion, s } from "../ui/dom";
@@ -11,7 +12,7 @@ interface Preset extends Scene {
 }
 
 const DEFAULT: Preset = {
-  name: "Своя сцена", shooter: [104, 33],
+  name: L("Your own scene", "Своя сцена"), shooter: [104, 33],
   players: [
     { x: 118.6, y: 38.5, mate: false, gk: true }, { x: 109, y: 36, mate: false, gk: false },
     { x: 106.5, y: 42, mate: false, gk: false }, { x: 112, y: 30, mate: false, gk: false },
@@ -42,9 +43,9 @@ async function presetFromMatch(model: Model, key: string, matchId: string, idx: 
   const match = t.matches.find(m => String(m.id) === matchId);
   if (!shot || !match || shot.pen) return null;
   return {
-    name: "Удар из матча", ...shotScene(model, shot),
+    name: L("Shot from a match", "Удар из матча"), ...shotScene(model, shot),
     info: {
-      player: shot.pl, team: shot.t ? match.away : match.home, where: `${t.title}, ${match.home} — ${match.away}`,
+      player: shot.pl, team: shot.t ? match.away : match.home, where: `${t.title}, ${versus(match.home, match.away)}`,
       minute: minuteLabel(shot.m, shot.p), goal: !!shot.g, sb: shot.sb,
     },
   };
@@ -53,7 +54,7 @@ async function presetFromMatch(model: Model, key: string, matchId: string, idx: 
 export function shotView(root: HTMLElement, args: string[]): () => void {
   let alive = true;
   const disposers: (() => void)[] = [];
-  root.replaceChildren(h("p", { class: "loading", text: "Загружаем веса модели…" }));
+  root.replaceChildren(h("p", { class: "loading", text: L("Loading the model…", "Загружаем веса модели…") }));
   (async () => {
     const model = await loadModel();
     const presets: Preset[] = [DEFAULT, ...model.examples.map(e => ({
@@ -69,7 +70,7 @@ export function shotView(root: HTMLElement, args: string[]): () => void {
     }
     if (alive) disposers.push(build(root, model, presets, start));
   })().catch(err => {
-    if (alive) root.replaceChildren(h("p", { class: "error", text: `Не удалось загрузить модель: ${err.message}. Обновите страницу.` }));
+    if (alive) root.replaceChildren(h("p", { class: "error", text: L(`The model did not load: ${err.message}. Refresh the page.`, `Не удалось загрузить модель: ${err.message}. Обновите страницу.`) }));
   });
   return () => { alive = false; disposers.forEach(f => f()); };
 }
@@ -77,61 +78,66 @@ export function shotView(root: HTMLElement, args: string[]): () => void {
 function build(root: HTMLElement, model: Model, presets: Preset[], start: number): () => void {
   root.replaceChildren();
   root.insertAdjacentHTML("beforeend", `
-    <h1>Каков шанс забить отсюда?</h1>
-    <p class="lede">Двигайте бьющего, вратаря и защитников. Нейросеть смотрит на координаты всех игроков и сразу пересчитывает вероятность гола — xG.</p>
-    <div class="presets" role="group" aria-label="Сцены"></div>
+    <h1>${L("How likely is a goal from here?", "Каков шанс забить отсюда?")}</h1>
+    <p class="lede">${L("Move the shooter, the goalkeeper and the defenders. The neural network looks at where every player stands and instantly updates the probability of a goal, xG.",
+            "Двигайте бьющего, вратаря и защитников. Нейросеть смотрит на координаты всех игроков и сразу пересчитывает вероятность гола — xG.")}</p>
+    <div class="presets" role="group" aria-label="${L("Scenes", "Сцены")}"></div>
     <div class="mini" aria-hidden="true"><span class="digits" data-id="miniXg"></span><span data-id="miniGeo"></span></div>
     <div class="shot-layout">
       <div class="field">
         <figure>
           <svg class="pitch" viewBox="-3 -4.5 86 ${DEPTH + 6}" role="application"
-            aria-label="Половина поля, ворота сверху. Перетащите игрока или выберите его клавишей Tab и двигайте стрелками; Delete убирает игрока."></svg>
+            aria-label="${L("Half of the pitch, goal at the top. Drag a player, or select one with Tab and move it with the arrow keys; Delete removes the player.",
+            "Половина поля, ворота сверху. Перетащите игрока или выберите его клавишей Tab и двигайте стрелками; Delete убирает игрока.")}"></svg>
           <figcaption class="legend">
-            <span><i style="background:var(--model)"></i>бьющий</span>
-            <span><i style="background:var(--ink)"></i>вратарь</span>
-            <span><i style="background:var(--red)"></i>соперники</span>
-            <span><i style="background:var(--blue)"></i>партнёры</span>
-            <span>число над игроком — как изменится xG, если его убрать</span>
+            <span><i style="background:var(--model)"></i>${L("shooter", "бьющий")}</span>
+            <span><i style="background:var(--ink)"></i>${L("goalkeeper", "вратарь")}</span>
+            <span><i style="background:var(--red)"></i>${L("opponents", "соперники")}</span>
+            <span><i style="background:var(--blue)"></i>${L("team-mates", "партнёры")}</span>
+            <span>${L("the number by a player shows how xG changes without them", "число над игроком — как изменится xG, если его убрать")}</span>
           </figcaption>
         </figure>
         <figure>
           <svg class="eyes" role="img"></svg>
-          <figcaption>Ворота глазами бьющего. Оранжевый — створ, фигуры закрывают его часть. Рост и позы условные: в данных есть только точки на поле.</figcaption>
+          <figcaption>${L("The goal as the shooter sees it. Orange is the goal mouth, and the figures cover part of it. Heights and poses are illustrative: the data only has points on the pitch.",
+            "Ворота глазами бьющего. Оранжевый — створ, фигуры закрывают его часть. Рост и позы условные: в данных есть только точки на поле.")}</figcaption>
         </figure>
         <div class="tools">
-          <button class="btn" data-id="addOpp">Добавить соперника</button>
-          <button class="btn" data-id="addMate">Добавить партнёра</button>
-          <button class="btn" data-id="addGk">Вернуть вратаря</button>
-          <button class="btn" data-id="del" disabled>Убрать выбранного</button>
-          <button class="btn" data-id="undo" disabled>Отменить</button>
-          <button class="btn" data-id="reset">Сбросить сцену</button>
-          <button class="btn" data-id="heat" aria-pressed="false">Карта опасности</button>
+          <button class="btn" data-id="addOpp">${L("Add opponent", "Добавить соперника")}</button>
+          <button class="btn" data-id="addMate">${L("Add team-mate", "Добавить партнёра")}</button>
+          <button class="btn" data-id="addGk">${L("Bring back goalkeeper", "Вернуть вратаря")}</button>
+          <button class="btn" data-id="del" disabled>${L("Remove selected", "Убрать выбранного")}</button>
+          <button class="btn" data-id="undo" disabled>${L("Undo", "Отменить")}</button>
+          <button class="btn" data-id="reset">${L("Reset scene", "Сбросить сцену")}</button>
+          <button class="btn" data-id="heat" aria-pressed="false">${L("Danger map", "Карта опасности")}</button>
         </div>
         <div class="heat-legend" data-id="heatLegend" hidden>
-          <p>Каким был бы xG, если бы бьющий стоял в этой точке при той же расстановке. Двигайте защитников и вратаря — карта перестроится.</p>
-          <div class="heat-scale"><i data-id="heatBar"></i><span>0</span><span>0,2</span><span>0,4 и выше</span></div>
+          <p>${L("What xG would be if the shooter stood at this point and everyone else stayed put. Move the defenders and the goalkeeper and the map redraws.",
+            "Каким был бы xG, если бы бьющий стоял в этой точке при той же расстановке. Двигайте защитников и вратаря — карта перестроится.")}</p>
+          <div class="heat-scale"><i data-id="heatBar"></i><span>0</span><span>${fmt(0.2, 1)}</span><span>${L("0.4 and above", "0,4 и выше")}</span></div>
         </div>
       </div>
       <div class="side">
         <section class="board" aria-live="polite">
-          <div class="xg-big"><div class="digits" data-id="xg"></div><span>xG<br>вероятность гола</span></div>
+          <div class="xg-big"><div class="digits" data-id="xg"></div><span>xG<br>${L("goal probability", "вероятность гола")}</span></div>
           <div class="compare" data-id="meters"></div>
           <p class="status" data-id="status"></p>
         </section>
         <p class="card" data-id="card" hidden></p>
         <section class="shoot">
           <div class="shoot-actions">
-            <button class="btn primary" data-id="shoot">Пробить</button>
-            <button class="btn" data-id="shoot100">Пробить 100 раз</button>
+            <button class="btn primary" data-id="shoot">${L("Shoot", "Пробить")}</button>
+            <button class="btn" data-id="shoot100">${L("Shoot 100 times", "Пробить 100 раз")}</button>
           </div>
           <div class="waffle" data-id="waffle" aria-hidden="true"></div>
           <p class="tally" data-id="tally" aria-live="polite"></p>
         </section>
         <div class="facts" data-id="facts"></div>
         <p class="note" data-id="note"></p>
-        <p class="warn" data-id="warn" hidden>Вратаря нет: таких расстановок в обучении почти не было, оценке доверять нельзя.</p>
+        <p class="warn" data-id="warn" hidden>${L("There is no goalkeeper. The model saw almost no such shots in training, so do not trust this estimate.",
+            "Вратаря нет: таких расстановок в обучении почти не было, оценке доверять нельзя.")}</p>
         <section class="controls">
-          <h2>Ситуация</h2>
+          <h2>${L("Situation", "Ситуация")}</h2>
           <div class="grid2" data-id="cats"></div>
           <div class="flags" data-id="flags"></div>
         </section>
@@ -151,11 +157,11 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
   // ---------- поле ----------
   const lines = s("g", {}, svg);
   for (let i = 0; i < DEPTH / 6; i++) s("rect", { x: 0, y: i * 6, width: 80, height: 6, fill: i % 2 ? "var(--field)" : "var(--field-2)" }, lines);
-  const L = { fill: "none", stroke: "var(--field-line)", "stroke-width": 0.3 };
-  s("path", { d: `M 0 ${DEPTH} V 0 H 80 V ${DEPTH}`, ...L }, lines);
-  s("rect", { x: 18, y: 0, width: 44, height: 18, ...L }, lines);
-  s("rect", { x: 30, y: 0, width: 20, height: 6, ...L }, lines);
-  s("path", { d: "M 32.7 18 A 10 10 0 0 0 47.3 18", ...L }, lines);
+  const pitchLine = { fill: "none", stroke: "var(--field-line)", "stroke-width": 0.3 };
+  s("path", { d: `M 0 ${DEPTH} V 0 H 80 V ${DEPTH}`, ...pitchLine }, lines);
+  s("rect", { x: 18, y: 0, width: 44, height: 18, ...pitchLine }, lines);
+  s("rect", { x: 30, y: 0, width: 20, height: 6, ...pitchLine }, lines);
+  s("path", { d: "M 32.7 18 A 10 10 0 0 0 47.3 18", ...pitchLine }, lines);
   s("circle", { cx: 40, cy: 12, r: 0.35, fill: "var(--field-line)" }, lines);
   const net = s("rect", { x: 36, y: -2.4, width: 8, height: 2.4, fill: "#fff", stroke: "var(--ink)", "stroke-width": 0.45 }, lines);
   const heat = s("image", { class: "heat", x: 0, y: 0, width: 80, height: DEPTH, preserveAspectRatio: "none",
@@ -181,15 +187,15 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     card.hidden = !info;
     if (info) {
       card.replaceChildren(h("b", { text: `${info.player} (${info.team})` }),
-        `, ${info.where}, ${info.minute}′ — ${info.goal ? "гол" : "не гол"}. ` +
-        (edited ? "Сцена изменена, сравнение со StatsBomb скрыто." : `xG StatsBomb ${fmt(info.sb)}.`));
+        `, ${info.where}, ${info.minute}′${L(":", " —")} ${info.goal ? L("goal", "гол") : L("no goal", "не гол")}. ` +
+        (edited ? L("The scene has changed, so the StatsBomb comparison is hidden.", "Сцена изменена, сравнение со StatsBomb скрыто.") : L(`StatsBomb xG ${fmt(info.sb)}.`, `xG StatsBomb ${fmt(info.sb)}.`)));
     }
   }
   function resetTally() {
     epoch++; // результат розыгрыша прежней сцены отбрасывается
     results = []; tries = 0; goals = 0;
     waffle.querySelectorAll("i").forEach(i => { i.className = ""; });
-    q("tally").textContent = "Нажмите «Пробить» — исход разыграется с вероятностью xG.";
+    q("tally").textContent = L("Press Shoot: the ball goes in with a probability equal to xG.", "Нажмите «Пробить» — исход разыграется с вероятностью xG.");
     q("status").textContent = ""; // «Гол!» относился к прежней сцене
   }
   function changed() {
@@ -273,7 +279,7 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
       const [cx, cy] = discs[i];
       const g = s("g", {
         class: `p${i === selected ? " sel" : ""}`, tabindex: 0, "data-i": i, role: "button",
-        "aria-label": `${p.gk ? "вратарь" : p.mate ? "партнёр" : "соперник"}; если убрать, xG ${fmtDelta(infl[i])}`,
+        "aria-label": `${p.gk ? L("goalkeeper", "вратарь") : p.mate ? L("team-mate", "партнёр") : L("opponent", "соперник")}; ${L("without them, xG", "если убрать, xG")} ${fmtDelta(infl[i])}`,
       }, layer);
       s("circle", { cx, cy, r: 3.4 * k, fill: "transparent" }, g);
       s("circle", {
@@ -337,7 +343,7 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
       s("text", { x, y, "text-anchor": anchor, fill: infl[i] > 0 ? "var(--red)" : "var(--blue)", "aria-hidden": "true" }, layer)
         .textContent = fmtDelta(infl[i]);
     });
-    const g = s("g", { class: `p${selected === "s" ? " sel" : ""}`, tabindex: 0, "data-i": "s", role: "button", "aria-label": "бьющий" }, layer);
+    const g = s("g", { class: `p${selected === "s" ? " sel" : ""}`, tabindex: 0, "data-i": "s", role: "button", "aria-label": L("shooter", "бьющий") }, layer);
     s("circle", { cx: sx, cy: sy, r: 3.4 * k, fill: "transparent" }, g);
     s("circle", { class: "disc", cx: sx, cy: sy, r: 1.7 * k, fill: "var(--model)", stroke: "#fff", "stroke-width": 0.45 }, g);
     s("text", { class: "xgnote", x: nx, y: ny, "text-anchor": na, "aria-hidden": "true" }, layer).textContent = `xG ${fmt(base)}`;
@@ -349,24 +355,26 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     const geo = geoXg(model, scene), [x, y] = scene.shooter, info = presets[preset].info;
     q("xg").textContent = fmt(base);
     q("miniXg").textContent = fmt(base);
-    q("miniGeo").textContent = `только геометрия ${fmt(geo)}`;
-    const rows: [string, number, string][] = [["Нейросеть", base, "var(--model)"], ["Только геометрия", geo, "var(--grey)"]];
-    if (info && !edited) rows.push(["xG StatsBomb", info.sb, "var(--blue)"]);
+    q("miniGeo").textContent = L(`geometry only ${fmt(geo)}`, `только геометрия ${fmt(geo)}`);
+    const rows: [string, number, string][] = [[L("Neural network", "Нейросеть"), base, "var(--model)"], [L("Geometry only", "Только геометрия"), geo, "var(--grey)"]];
+    if (info && !edited) rows.push([L("StatsBomb xG", "xG StatsBomb"), info.sb, "var(--blue)"]);
     q("meters").innerHTML = rows.map(([n, v, c]) =>
       `<div class="meter"><span>${n}</span><div class="track"><i style="width:${(v * 100).toFixed(1)}%;background:${c}"></i></div><b>${fmt(v)}</b></div>`).join("");
     const opp = scene.players.filter(p => !p.mate), gk = opp.find(p => p.gk);
     const near = opp.length ? Math.min(...opp.map(p => Math.hypot(p.x - x, p.y - y))) : null;
     const facts: [string, string][] = [
-      ["до ворот, ярдов", fmt(distance(x, y), 1)], ["угол обзора", `${Math.round(angle(x, y) * 180 / Math.PI)}°`],
-      ["защитников в створе", String(opp.filter(p => !p.gk && inCone([p.x, p.y], scene.shooter)).length)],
-      ["до соперника, ярдов", near == null ? "—" : fmt(near, 1)],
-      ["вратарь до бьющего", gk ? fmt(Math.hypot(gk.x - x, gk.y - y), 1) : "—"],
-      ["игроков в расстановке", String(scene.players.length)],
+      [L("yards to goal", "до ворот, ярдов"), fmt(distance(x, y), 1)], [L("view of the goal", "угол обзора"), `${Math.round(angle(x, y) * 180 / Math.PI)}°`],
+      [L("defenders in the way", "защитников в створе"), String(opp.filter(p => !p.gk && inCone([p.x, p.y], scene.shooter)).length)],
+      [L("yards to an opponent", "до соперника, ярдов"), near == null ? "—" : fmt(near, 1)],
+      [L("yards to goalkeeper", "вратарь до бьющего"), gk ? fmt(Math.hypot(gk.x - x, gk.y - y), 1) : "—"],
+      [L("players on the pitch", "игроков в расстановке"), String(scene.players.length)],
     ];
     q("facts").innerHTML = facts.map(([n, v]) => `<div><b>${v}</b>${n}</div>`).join("");
     const diff = base - geo;
-    q("note").textContent = Math.abs(diff) < 0.01 ? "Расстановка и ситуация почти не меняют оценку по сравнению с одной геометрией."
-      : `Расстановка и ситуация ${diff > 0 ? "повышают" : "снижают"} оценку на ${fmt(Math.abs(diff))} по сравнению с одной геометрией.`;
+    q("note").textContent = Math.abs(diff) < 0.01 ? L("Player positions and the situation barely change the estimate compared with geometry alone.",
+      "Расстановка и ситуация почти не меняют оценку по сравнению с одной геометрией.")
+      : L(`Player positions and the situation ${diff > 0 ? "raise" : "lower"} the estimate by ${fmt(Math.abs(diff))} compared with geometry alone.`,
+        `Расстановка и ситуация ${diff > 0 ? "повышают" : "снижают"} оценку на ${fmt(Math.abs(diff))} по сравнению с одной геометрией.`);
     q("warn").hidden = !!gk;
     q<HTMLButtonElement>("del").disabled = typeof selected !== "number" || selected < 0;
     q<HTMLButtonElement>("undo").disabled = !history.length;
@@ -381,8 +389,8 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     const cells = waffle.querySelectorAll("i");
     if (results.length === 1) cells.forEach(i => { i.className = ""; });
     cells[results.length - 1].className = goal ? "goal" : "miss";
-    q("tally").replaceChildren("Пробито ", h("b", { text: String(tries) }), ", забито ", h("b", { text: String(goals) }),
-      ` — ${pct(goals / tries)}. Модель ждёт ${pct(base)}.`);
+    q("tally").replaceChildren(L("Shots: ", "Пробито "), h("b", { text: String(tries) }), L(", goals: ", ", забито "), h("b", { text: String(goals) }),
+      `${L(", or", " —")} ${pct(goals / tries)}. ${L("The model expects", "Модель ждёт")} ${pct(base)}.`);
   }
   let fades: Animation[] = [];
   function flight(goal: boolean): Promise<void> {
@@ -425,7 +433,7 @@ function build(root: HTMLElement, model: Model, presets: Preset[], start: number
     if (disposed) return;
     busy = false;
     if (my !== epoch) return;
-    status.textContent = goal ? "Гол!" : "Не забил";
+    status.textContent = goal ? L("Goal!", "Гол!") : L("No goal", "Не забил");
     status.className = `status${goal ? " goal" : ""}`;
     record(goal);
   }

@@ -33,15 +33,15 @@ test("Удар: сдвиг вратаря меняет xG, карта опасн
   const errors = collectErrors(page);
   await page.goto("#/udar");
   const xg = page.locator('[data-id="xg"]');
-  await expect(xg).toHaveText(/^\d,\d\d$/);
+  await expect(xg).toHaveText(/^\d\.\d\d$/);
   const before = await xg.textContent();
-  const keeper = page.locator('.pitch .p[aria-label^="вратарь"]');
+  const keeper = page.locator('.pitch .p[aria-label^="goalkeeper"]');
   await keeper.focus();
   for (let i = 0; i < 4; i++) await keeper.press("Shift+ArrowLeft"); // вратарь уходит от ближней штанги
   await expect(xg).not.toHaveText(before!);
 
-  await page.getByRole("button", { name: "Карта опасности" }).click();
-  await expect(page.getByRole("button", { name: "Карта опасности" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Danger map" }).click();
+  await expect(page.getByRole("button", { name: "Danger map" })).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => heatDone(page), { timeout: 15_000 }).toBe(1);
   await noHorizontalScroll(page);
   expect(errors).toEqual([]);
@@ -50,21 +50,21 @@ test("Удар: сдвиг вратаря меняет xG, карта опасн
 test("Удар: ворота глазами бьющего следуют за сценой, мяч виден при каждом ударе", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("#/udar");
-  const men = page.locator(".eyes .man"), keeper = page.locator('.pitch .p[aria-label^="вратарь"]');
+  const men = page.locator(".eyes .man"), keeper = page.locator('.pitch .p[aria-label^="goalkeeper"]');
   await expect(men).toHaveCount(5); // двое из семи стоят за спиной бьющего
   const before = await men.first().getAttribute("transform"); // дальний — вратарь
   await keeper.focus();
   await keeper.press("Shift+ArrowRight");
   await expect(men.first()).not.toHaveAttribute("transform", before!);
 
-  const ball = page.locator(".pitch > circle"), shoot = page.getByRole("button", { name: "Пробить", exact: true });
+  const ball = page.locator(".pitch > circle"), shoot = page.getByRole("button", { name: "Shoot", exact: true });
   for (let i = 1; i <= 2; i++) {
     await shoot.click();
     await expect.poll(() => ball.evaluate(b => getComputedStyle(b).opacity), { intervals: [50] }).toBe("1");
-    await expect(page.locator('[data-id="tally"]')).toContainText(`Пробито ${i}`);
+    await expect(page.locator('[data-id="tally"]')).toContainText(`Shots: ${i}`);
   }
   const status = page.locator('[data-id="status"]');
-  await expect(status).toHaveText(/^(Гол!|Не забил)$/);
+  await expect(status).toHaveText(/^(Goal!|No goal)$/);
   await keeper.press("Shift+ArrowLeft"); // исход относился к прежней расстановке
   await expect(status).toBeEmpty();
   // все готовые сцены, в том числе удар почти с линии ворот
@@ -72,7 +72,7 @@ test("Удар: ворота глазами бьющего следуют за �
   for (let i = 0; i < await chips.count(); i++) {
     await chips.nth(i).click();
     await expect(page.locator(".pitch .xgnote")).toHaveText(`xG ${await page.locator('[data-id="xg"]').textContent()}`);
-    await expect(page.locator(".eyes")).toHaveAttribute("aria-label", /^Ворота глазами бьющего/);
+    await expect(page.locator(".eyes")).toHaveAttribute("aria-label", /^The goal as the shooter sees it/);
   }
   await noHorizontalScroll(page);
   expect(errors).toEqual([]);
@@ -81,11 +81,11 @@ test("Удар: ворота глазами бьющего следуют за �
 test("Матч: финал Евро-2024 со счётом, картой ударов и розыгрышем", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("#/match");
-  await expect(page.locator(".scorebar .digits")).toHaveText("2:1");
+  await expect(page.locator(".scorebar .digits")).toHaveText("2–1");
   await expect(page.locator(".panels .chart").first().locator("circle")).not.toHaveCount(0);
-  await expect(page.locator(".outcome")).toHaveAttribute("aria-label", /^Победа .+ \d+%, ничья \d+%/);
-  await page.getByRole("button", { name: /^Сыграть/ }).click();
-  await expect(page.locator(".sim-head .muted")).toHaveText(/^10\s000 из 10\s000$/, { timeout: 15_000 });
+  await expect(page.locator(".outcome")).toHaveAttribute("aria-label", /^Spain win \d+%, draw \d+%/);
+  await page.getByRole("button", { name: /^Play it/ }).click();
+  await expect(page.locator(".sim-head .muted")).toHaveText("10,000 of 10,000", { timeout: 15_000 });
   await noHorizontalScroll(page);
   expect(errors).toEqual([]);
 });
@@ -93,19 +93,19 @@ test("Матч: финал Евро-2024 со счётом, картой уда�
 test("Матч: проигрыш по минутам меняет счёт, карту и график", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("#/match");
-  const score = page.locator(".scorebar .digits"), slider = page.getByRole("slider", { name: "Минута матча" });
-  await expect(score).toHaveText("2:1");
+  const score = page.locator(".scorebar .digits"), slider = page.getByRole("slider", { name: "Match minute" });
+  await expect(score).toHaveText("2–1");
   await slider.fill("60"); // голы финала: 47′, 73′, 86′
-  await expect(score).toHaveText("1:0");
+  await expect(score).toHaveText("1–0");
   await expect(page.locator(".shot.later")).not.toHaveCount(0);
   await slider.fill("84");
-  await expect(score).toHaveText("1:1");
-  await page.getByRole("button", { name: "Продолжить" }).click();
-  await expect(page.getByRole("button", { name: "Пауза" })).toBeVisible();
-  await expect(score).toHaveText("2:1");
-  await expect(page.getByRole("button", { name: "Проиграть матч" })).toBeVisible();
+  await expect(score).toHaveText("1–1");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  await expect(score).toHaveText("2–1");
+  await expect(page.getByRole("button", { name: "Play the match" })).toBeVisible();
   await expect(page.locator(".shot.later")).toHaveCount(0);
-  await expect(page.locator(".xgline b")).toHaveText("1,94 — 0,79");
+  await expect(page.locator(".xgline b")).toHaveText("1.94 – 0.79");
   await noHorizontalScroll(page);
   expect(errors).toEqual([]);
 });
@@ -113,8 +113,8 @@ test("Матч: проигрыш по минутам меняет счёт, ка
 test("Матч: без анимаций остаётся ползунок минут", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("#/match");
-  await expect(page.getByRole("slider", { name: "Минута матча" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Проиграть матч" })).toBeHidden();
+  await expect(page.getByRole("slider", { name: "Match minute" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play the match" })).toBeHidden();
 });
 
 test("Вратари: выбор вратаря обновляет карточку и адрес", async ({ page }) => {
@@ -142,5 +142,33 @@ test("Модель: таблица качества и схема сети", asy
   await expect(page.locator(".qtable tbody tr")).toHaveCount(4);
   await expect(page.locator("svg.arch").filter({ visible: true })).toHaveCount(1); // широкая или узкая — по ширине экрана
   await noHorizontalScroll(page);
+  expect(errors).toEqual([]);
+});
+
+test("Язык: по умолчанию английский, русский включается ссылкой и запоминается", async ({ page }) => {
+  const errors = collectErrors(page);
+  const cyrillic = () => page.evaluate(() => {
+    const labels = [...document.querySelectorAll("[aria-label], [placeholder]")].flatMap(e => [e.getAttribute("aria-label"), e.getAttribute("placeholder")]);
+    const text = [document.title, document.body.textContent, ...labels].join("\n").replaceAll("Русский", ""); // сама ссылка на русскую версию
+    return [...new Set(text.match(/[а-яё]+/gi) ?? [])];
+  });
+  const ready: Record<string, string> = { "#/udar": ".eyes .man", "#/match": ".outcome", "#/match/wc2022": ".outcome", "#/vratari": ".kdetail h2", "#/vratari/women": ".kdetail h2", "#/model": ".qtable" };
+  for (const [route, selector] of Object.entries(ready)) {
+    await page.goto(route);
+    await expect(page.locator(selector).first()).toBeAttached();
+    expect(await cyrillic(), route).toEqual([]);
+  }
+  await page.goto("#/match");
+  await page.getByRole("link", { name: "Русский" }).click();
+  await expect(page.locator("h1")).toHaveText("Кто заслуживал победы?"); // тот же экран
+  await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+  await expect(page.locator(".xgline b")).toHaveText("1,94 — 0,79");
+  await expect(page.locator(".scorebar .team").first()).toHaveText("Испания");
+  await expect(page.getByRole("link", { name: "Вратари" })).toBeVisible();
+  await noHorizontalScroll(page);
+  await page.goto("./"); // без параметра в адресе — прошлый выбор
+  await expect(page.locator("h1")).toHaveText("Каков шанс забить отсюда?");
+  await page.getByRole("link", { name: "English" }).click();
+  await expect(page.locator("h1")).toHaveText("How likely is a goal from here?");
   expect(errors).toEqual([]);
 });
