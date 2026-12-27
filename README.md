@@ -4,6 +4,12 @@
 
 **Демо: [ssivitskii.github.io/xg-lab](https://ssivitskii.github.io/xg-lab/)**
 
+> **In English.** How likely is this shot to become a goal? Besides distance, angle and shot type, this
+> expected goals network sees where every player stands when the shot is taken. Trained on club football and tested
+> on international tournaments it had never seen, it performs on par with StatsBomb's commercial xG. In the
+> [demo](https://ssivitskii.github.io/xg-lab/) the network runs in your browser: move the players, replay a match,
+> compare goalkeepers. A machine learning course project at ITMO University. The demo and the rest of this README are in Russian.
+
 Модель expected goals (xG) — вероятность, что удар станет голом. Кроме расстояния, угла и типа удара
 нейросеть получает координаты всех игроков в момент удара и сама решает, кто мешает забить. Обучение — удары
 АПЛ, Ла Лиги, Серии А и Лиги 1 сезона 2015/16 (сеть сайта — ещё 34 матча Бундеслиги того же сезона и 386 матчей
