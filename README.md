@@ -7,7 +7,7 @@
 
 [![CI](https://github.com/ssivitskii/xg-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/ssivitskii/xg-lab/actions/workflows/ci.yml) · [Русская версия](README.ru.md)
 
-**Demo: [ssivitskii.github.io/xg-lab](https://ssivitskii.github.io/xg-lab/)** (the interface is in Russian)
+**Demo: [ssivitskii.github.io/xg-lab](https://ssivitskii.github.io/xg-lab/)**
 
 Expected goals (xG) is the probability that a shot becomes a goal. Besides distance, angle and shot type, this
 neural network gets the coordinates of every player at the moment of the shot and works out for itself who is in
@@ -16,19 +16,19 @@ site also uses 34 Bundesliga matches from that season and 386 Barcelona and Arse
 It is tested on international tournaments from 2018–2025, men's and women's, which the model never saw. A short
 course project for the Machine Learning course at ITMO University.
 
-![The Shot section: players are dragged around the pitch while the goal changes as the shooter sees it; then the shot and the danger map](docs/shot.gif)
+![The Shot section: players are dragged around the pitch while the goal changes as the shooter sees it; then the shot and the danger map](docs/shot-en.gif)
 
 | Section | What you can do |
 |---|---|
-| Shot (Удар) | Move the shooter, the goalkeeper and the defenders and watch xG and each player's contribution change; turn on the danger map, which shows xG from every point of the pitch with this line-up; see the goal through the shooter's eyes; play the shot out |
-| Match (Матч) | Pick a tournament match, see its shot map and cumulative xG, replay it minute by minute, play it 10,000 times from the xG of its shots |
-| Goalkeepers (Вратари) | A ranking by post-shot xG: how many goals a goalkeeper saved above average and where the shots against them went; how much of such a ranking is skill and how much is luck |
-| Model (Модель) | How the network is built, its test quality and its limits |
+| Shot | Move the shooter, the goalkeeper and the defenders and watch xG and each player's contribution change; turn on the danger map, which shows xG from every point of the pitch with this line-up; see the goal through the shooter's eyes; play the shot out |
+| Match | Pick a tournament match, see its shot map and cumulative xG, replay it minute by minute, play it 10,000 times from the xG of its shots |
+| Goalkeepers | A ranking by post-shot xG: how many goals a goalkeeper saved above average and where the shots against them went; how much of such a ranking is skill and how much is luck |
+| Model | How the network is built, its test quality and its limits |
 
 The network runs right in the browser: the forward pass is rewritten in TypeScript and matches PyTorch to within
 1e-6 (`web/tests`).
 
-![The Match section: the Euro 2024 final minute by minute, with shots, cumulative xG and the score](docs/match.gif)
+![The Match section: the Euro 2024 final minute by minute, with shots, cumulative xG and the score](docs/match-en.gif)
 
 ## Main results
 
@@ -471,11 +471,11 @@ A season is the median for a first-choice goalkeeper (from 40 shots on target) a
 - The team in front of a goalkeeper and a shooter's teammates stay the same within a season, and their influence also
   ends up in "skill". This is an upper bound on personal ability.
 
-![The Goalkeepers section: Serie A and La Liga 2015/16 rankings and the shots against a chosen goalkeeper](docs/keepers.gif)
+![The Goalkeepers section: Serie A and La Liga 2015/16 rankings and the shots against a chosen goalkeeper](docs/keepers-en.gif)
 
 ## The xG Lab simulator
 
-`web/` is a Vite and TypeScript site with four sections. "Shot": players can be dragged, and xG is recomputed right in
+`web/` is a Vite and TypeScript site with four sections, in English and Russian (a link in the header or `?lang=ru`). "Shot": players can be dragged, and xG is recomputed right in
 the browser by the attention network over raw positions with mirroring (variant C, the average of 3 seeds with
 temperature); the shot can be played out. Below the pitch is the goal in perspective from the shot position; the
 figures' height and poses are illustrative, as the data only has points on the pitch. The danger map is the shooter's
